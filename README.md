@@ -30,7 +30,7 @@ The server has no authentication and binds to loopback by default.
 
 1. **Import SVG.** The drawing is centred, scaled to the art area and split automatically.
 2. **Edit the split** in the drawing view.
-   - *Cut* mode: click a line to cut it, drag across a filled shape to cut it, click a cut to remove it. This mode shows the artwork as imported, at its own stroke widths; the other modes show the cutouts. Scroll to zoom in for precise cuts (up to 20×), middle-drag or Shift-drag to pan, and scroll all the way out to reset.
+   - *Cut* mode: click a line to cut it, drag across a filled shape to cut it, click a cut to remove it. Drag a cut point to slide it along its line, or either end of a cut across a filled shape to re-aim it. This mode shows the artwork as imported, at its own stroke widths; the other modes show the cutouts. Scroll to zoom in for precise cuts (up to 20×), middle-drag or Shift-drag to pan, and scroll all the way out to reset.
    - *Select* mode: pick pieces, then **Merge selected** (one number) or **Separate**.
    - *Move* mode: drag to move the drawing, scroll to resize.
    - Reorder the number list to change drawing order.
@@ -96,6 +96,7 @@ All are editable in the settings panel and stored in the project file. The main 
 | Raised height | 0.2 mm | |
 | Extra distance to other cutouts | 1.5 mm | Number ambiguity margin |
 | Longest auto-split piece / target segments | 45 mm / 12 | The target is a goal for merging, not a limit |
+| Overlap at cuts | 0 mm | The pen allowance already covers the joins; raise it to carry each piece past its cuts |
 
 If the segments do not fit with full-size numbers, **Lay out** shrinks the digits only as far as needed, down to the auto-shrink floor, and reports it. Set the floor to 4 mm to forbid going below the smallest printable height.
 

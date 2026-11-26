@@ -208,6 +208,58 @@ async function main() {
   await until('zooming out', `Math.abs(document.getElementById('drawing').viewBox.baseVal.width - ${full.width}) < 1e-3`);
   expect(Math.abs((await box()).x - full.x) < 1e-3, 'zooming out did not recentre');
 
+  // Cut points drag along their line; a click removes them.
+  const settled = () => until('the update', idle);
+  const middleOf = (selector) => evaluate(`(() => {
+    const r = document.querySelector('${selector}').getBoundingClientRect();
+    return { x: r.x + r.width / 2, y: r.y + r.height / 2, left: r.left, right: r.right };
+  })()`);
+  const press = async (p) => { await mouse('mousePressed', p.x, p.y); await mouse('mouseReleased', p.x, p.y); await settled(); };
+  const dragTo = async (from, to) => {
+    await mouse('mousePressed', from.x, from.y);
+    await mouse('mouseMoved', (from.x + to.x) / 2, (from.y + to.y) / 2);
+    await mouse('mouseMoved', to.x, to.y);
+    await mouse('mouseReleased', to.x, to.y);
+    await settled();
+  };
+  // The topmost mark sits where its line runs level.
+  await evaluate(`[...document.querySelectorAll('#drawing .cutmark')]
+    .sort((a, b) => b.getAttribute('cy') - a.getAttribute('cy'))[0].id = 'top'`);
+  const cutMarks = await count('#drawing .cutmark');
+  const from = await middleOf('#top');
+  const index = await evaluate("document.getElementById('top').dataset.cut");
+  await dragTo(from, { x: from.x + 30, y: from.y });
+  const moved = await middleOf(`#drawing .cutmark[data-cut="${index}"]`);
+  expect(Math.abs(moved.x - from.x - 30) < 3 && Math.abs(moved.y - from.y) < 8, `cut point went from ${JSON.stringify(from)} to ${JSON.stringify(moved)}`);
+  expect(await count('#drawing .cutmark') === cutMarks && await count('#drawing .piece') === pieces, 'dragging a cut point changed the cuts');
+  await press(moved);
+  expect(await count('#drawing .cutmark') === cutMarks - 1, 'clicking a cut point did not remove it');
+  await click('undo');
+  await click('undo');
+
+  // A line cut across a filled shape has a handle at each end.
+  const eye = await middleOf('#drawing .piece.area');
+  await dragTo({ x: eye.left - 15, y: eye.y }, { x: eye.right + 15, y: eye.y });
+  expect(await count('#drawing .handle') === 2 && await count('#drawing .piece') === pieces + 1, 'the shape was not cut');
+  const end = await middleOf('#drawing .handle[data-end="b"]');
+  await dragTo(end, { x: end.x, y: end.y + 8 });
+  const aimed = await middleOf('#drawing .handle[data-end="b"]');
+  expect(Math.abs(aimed.y - end.y - 8) < 1.5 && Math.abs(aimed.x - end.x) < 1.5, `handle went to ${JSON.stringify(aimed)}`);
+  expect(await count('#drawing .piece') === pieces + 1, 're-aiming the cut lost it');
+  await shoot('5c-handles');
+  // Dragged clear of every shape, the cut stays as it was.
+  await dragTo(aimed, { x: eye.left - 30, y: eye.y });
+  const kept = await middleOf('#drawing .handle[data-end="b"]');
+  expect(Math.abs(kept.x - aimed.x) < 0.5 && (await text('status')).includes('does not cross'), `status: ${await text('status')}`);
+  await press(aimed);
+  expect(await count('#drawing .handle') === 2, 'clicking a handle removed the cut');
+  const other = await middleOf('#drawing .handle[data-end="a"]');
+  // A few pixels off the line is close enough.
+  await press({ x: (other.x + aimed.x) / 2, y: (other.y + aimed.y) / 2 + 4 });
+  expect(await count('#drawing .handle') === 0 && await count('#drawing .piece') === pieces, 'clicking the line did not remove the cut');
+  for (let i = 0; i < 3; i++) await click('undo');
+  expect(await count('#drawing .handle') === 0 && await count('#drawing .piece') === pieces, 'undo did not restore the drawing');
+
   // Select two pieces and merge them.
   await evaluate("document.querySelector('input[value=select]').click()");
   const numbers = await count('#segments li');

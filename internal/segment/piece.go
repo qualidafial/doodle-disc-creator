@@ -12,9 +12,13 @@ import (
 	"doodledisc/internal/svgimport"
 )
 
-// densifyStep is the longest edge kept on a stroke path, as a fraction of the
-// pen cutout width.
-const densifyStep = 0.25
+const (
+	// densifyStep is the longest edge kept on a stroke path, as a fraction of
+	// the pen cutout width.
+	densifyStep = 0.25
+	// kerf is half the width of the slit that a cut makes in a filled shape.
+	kerf = 0.005
+)
 
 // Element is an imported element placed in the paper frame.
 type Element struct {
@@ -236,7 +240,7 @@ func fillPieces(i int, e *Element, cuts [][2]geom.Pt, p project.Params) []Piece 
 	} else {
 		var strips []geom.Region
 		for _, c := range cuts {
-			strips = append(strips, geom.Stroke(geom.Path{c[0], c[1]}, false, 0.005))
+			strips = append(strips, geom.Stroke(geom.Path{c[0], c[1]}, false, kerf))
 		}
 		for _, poly := range geom.Difference(e.Region, geom.Union(strips...)).Polygons() {
 			if poly.Region().Area() > 0.01 {
@@ -249,7 +253,7 @@ func fillPieces(i int, e *Element, cuts [][2]geom.Pt, p project.Params) []Piece 
 		core := c.Region()
 		region := core
 		if len(cuts) > 0 {
-			region = geom.Intersect(geom.Offset(core, p.Overlap+0.006), e.Region)
+			region = overlapped(core, e.Region, cuts, p.Overlap)
 		}
 		at := InteriorPoint(core)
 		out = append(out, Piece{
@@ -259,6 +263,46 @@ func fillPieces(i int, e *Element, cuts [][2]geom.Pt, p project.Params) []Piece 
 		})
 	}
 	return out
+}
+
+// overlapped extends a fill piece by depth across each cut that bounds it,
+// staying within the whole shape. The extension runs straight out from the cut
+// face: growing the piece in every direction would spread it along whatever it
+// was cut from, as a head wider than the piece.
+func overlapped(core, whole geom.Region, cuts [][2]geom.Pt, depth float64) geom.Region {
+	// reach crosses the kerf and then goes depth into the other side. inset
+	// makes the extension share area, not just an edge, with the piece.
+	reach, inset := depth+2*kerf, kerf
+	onCut := func(q geom.Pt) bool {
+		return slices.ContainsFunc(cuts, func(c [2]geom.Pt) bool {
+			return geom.SegmentDist(q, c[0], c[1]) < kerf+0.002
+		})
+	}
+	var faces []geom.Region
+	for _, ring := range core {
+		for i, a := range ring {
+			b := ring[(i+1)%len(ring)]
+			d := b.Sub(a)
+			if d.Len() == 0 || !onCut(a) || !onCut(b) || !onCut(a.Lerp(b, 0.5)) {
+				continue
+			}
+			// Rings run with the material on their left, so this points out.
+			out := geom.Pt{X: d.Y, Y: -d.X}.Mul(1 / d.Len())
+			faces = append(faces, geom.Region{{
+				a.Add(out.Mul(reach)), b.Add(out.Mul(reach)),
+				b.Sub(out.Mul(inset)), a.Sub(out.Mul(inset)),
+			}})
+		}
+	}
+	grown := geom.Union(core, geom.Intersect(geom.Union(faces...), whole))
+	// Another part of the shape within reach is not part of this piece.
+	at := InteriorPoint(core)
+	for _, poly := range grown.Polygons() {
+		if r := poly.Region(); r.Contains(at) {
+			return r
+		}
+	}
+	return core
 }
 
 // InteriorPoint returns a point well inside the region.

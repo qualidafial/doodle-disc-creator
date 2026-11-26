@@ -50,7 +50,7 @@ type Params struct {
 	NumberMaxDist     float64 `json:"numberMaxDist" group:"Numbers" label:"Max distance from number to its cutout" unit:"mm" default:"3" min:"0.1" max:"30"`
 	NumberMargin      float64 `json:"numberMargin" group:"Numbers" label:"Extra distance to other cutouts" unit:"mm" default:"1.5" min:"0" max:"20"`
 
-	Overlap        float64 `json:"overlap" group:"Splitting" label:"Overlap at cuts" unit:"mm" default:"0.5" min:"0" max:"10"`
+	Overlap        float64 `json:"overlap" group:"Splitting" label:"Overlap at cuts" unit:"mm" default:"0" min:"0" max:"10"`
 	CornerDeg      float64 `json:"cornerDeg" group:"Splitting" label:"Always split corners sharper than (turn; 180 = never)" unit:"deg" default:"180" min:"10" max:"180"`
 	MaxTurnDeg     float64 `json:"maxTurnDeg" group:"Splitting" label:"Max turning per piece" unit:"deg" default:"270" min:"30" max:"720"`
 	MaxTongue      float64 `json:"maxTongue" group:"Splitting" label:"Longest narrow tongue (narrower than min neck)" unit:"mm" default:"6" min:"0.5" max:"200"`

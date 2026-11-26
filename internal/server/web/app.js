@@ -198,11 +198,11 @@ function pointAt(element, t) {
   return { x: pts[i - 1].x + f * (pts[i].x - pts[i - 1].x), y: pts[i - 1].y + f * (pts[i].y - pts[i - 1].y) };
 }
 
-// nearest finds the stroke position closest to p.
-function nearest(p) {
+// nearest finds the stroke position closest to p, optionally on one element.
+function nearest(p, only) {
   let best = null;
   view.elements.forEach((element, index) => {
-    if (element.kind !== 'stroke') return;
+    if (element.kind !== 'stroke' || (only !== undefined && index !== only)) return;
     const pts = element.closed ? [...element.path, element.path[0]] : element.path;
     let length = 0, found = null;
     for (let i = 1; i < pts.length; i++) {
@@ -262,16 +262,26 @@ function renderDrawing() {
   }
   if (mode() === 'cut') {
     const t = view.project.transform;
+    // Marks keep their size on screen, so they do not hide what is zoomed in on.
+    const mark = (p, attrs) => el('circle', { cx: p.x, cy: p.y, r: 1 / zoom.k, ...attrs }, art);
+    const fillCuts = view.project.fillCuts ?? [];
+    fillCuts.forEach((c, i) => {
+      const a = toPaper(t, c.a), b = toPaper(t, c.b);
+      // The wide unseen line takes clicks, including those in the gaps between dashes.
+      for (const name of ['fillcut', 'fillcut-target']) {
+        el('line', { x1: a.x, y1: a.y, x2: b.x, y2: b.y, class: name, 'data-fillcut': i }, art);
+      }
+    });
+    // Points and handles go above all the lines, so that those can be grabbed.
     (view.project.strokeCuts ?? []).forEach((c, i) => {
       const element = view.elements[c.element];
       if (!element?.path) return;
-      const p = pointAt(element, c.t);
-      // Marks keep their size on screen, so they do not hide what is zoomed in on.
-      el('circle', { cx: p.x, cy: p.y, r: 1 / zoom.k, class: 'cutmark', 'data-cut': i }, art);
+      mark(pointAt(element, c.t), { class: 'cutmark', 'data-cut': i });
     });
-    (view.project.fillCuts ?? []).forEach((c, i) => {
-      const a = toPaper(t, c.a), b = toPaper(t, c.b);
-      el('line', { x1: a.x, y1: a.y, x2: b.x, y2: b.y, class: 'fillcut', 'data-fillcut': i }, art);
+    fillCuts.forEach((c, i) => {
+      for (const end of ['a', 'b']) {
+        mark(toPaper(t, c[end]), { class: 'cutmark handle', 'data-fillcut': i, 'data-end': end });
+      }
     });
   }
   if (mode() === 'cut') applyZoom();
@@ -279,8 +289,8 @@ function renderDrawing() {
   svg.classList.toggle('move', mode() === 'move');
   $('modeHelp').textContent = {
     select: 'Click pieces to select them, then merge or separate.',
-    cut: 'Click a line to cut it. Drag across a filled shape to cut it. Click a cut to remove it. '
-      + 'Scroll to zoom; middle-drag or Shift-drag to pan.',
+    cut: 'Click a line to cut it. Drag across a filled shape to cut it. Drag a cut point or the end of a '
+      + 'cut line to move it; click a cut point or line to remove it. Scroll to zoom; middle-drag or Shift-drag to pan.',
     move: 'Drag to move the drawing. Scroll to resize it.',
   }[mode()];
 }
@@ -540,7 +550,67 @@ function crosses(element, a, b) {
   }));
 }
 
+// crossed lists the fill elements that line ab cuts through.
+const crossed = (a, b) =>
+  view.elements.flatMap((element, i) => (element.kind === 'fill' && crosses(element, a, b) ? [i] : []));
+
+// A line drawn across several shapes is stored once per shape, with equal ends.
+const sameLine = (c, d) => c.a.x === d.a.x && c.a.y === d.a.y && c.b.x === d.b.x && c.b.y === d.b.y;
+
 let drag = null;
+
+// movingCut reports whether the drag holds a cut point or the end of a cut line.
+const movingCut = () => drag.cut !== undefined || drag.end !== undefined;
+
+// dragCut shows what is held following the pointer.
+function dragCut(at) {
+  const g = $('drawing').firstChild;
+  if (drag.cut !== undefined) {
+    // A cut point slides along its own line.
+    const { element } = view.project.strokeCuts[drag.cut];
+    drag.t = nearest(at, element).t;
+    const p = pointAt(view.elements[element], drag.t);
+    const mark = g.querySelector(`circle[data-cut="${drag.cut}"]`);
+    mark.setAttribute('cx', p.x);
+    mark.setAttribute('cy', p.y);
+    return;
+  }
+  const held = view.project.fillCuts[drag.fillcut];
+  const from = toPaper(view.project.transform, held[drag.end]);
+  drag.to = { x: from.x + at.x - drag.start.x, y: from.y + at.y - drag.start.y };
+  const n = drag.end === 'a' ? 1 : 2;
+  view.project.fillCuts.forEach((c, i) => {
+    if (!sameLine(c, held)) return;
+    for (const line of g.querySelectorAll(`line[data-fillcut="${i}"]`)) {
+      line.setAttribute(`x${n}`, drag.to.x);
+      line.setAttribute(`y${n}`, drag.to.y);
+    }
+    const handle = g.querySelector(`circle[data-fillcut="${i}"][data-end="${drag.end}"]`);
+    handle.setAttribute('cx', drag.to.x);
+    handle.setAttribute('cy', drag.to.y);
+  });
+}
+
+// moveFillCut moves one end of a cut line, which may then cross other shapes.
+function moveFillCut(index, end, to) {
+  const t = view.project.transform;
+  const old = view.project.fillCuts[index];
+  const next = { a: old.a, b: old.b, [end]: toSource(t, to) };
+  const across = (c) => crossed(toPaper(t, c.a), toPaper(t, c.b));
+  const cutting = view.project.fillCuts.filter((c) => sameLine(c, old)).map((c) => c.element);
+  // Shapes the line already crossed without cutting them stay uncut.
+  const spared = across(old).filter((i) => !cutting.includes(i));
+  const targets = across(next).filter((i) => !spared.includes(i));
+  if (!targets.length) {
+    say('That line does not cross a filled shape.', true);
+    return renderDrawing();
+  }
+  edit((p) => {
+    const at = p.fillCuts.findIndex((c) => sameLine(c, old));
+    p.fillCuts = p.fillCuts.filter((c) => !sameLine(c, old));
+    p.fillCuts.splice(at, 0, ...targets.map((element) => ({ element, a: next.a, b: next.b })));
+  });
+}
 
 $('drawing').addEventListener('pointerdown', (e) => {
   if (!view || busy) return;
@@ -563,12 +633,13 @@ $('drawing').addEventListener('pointerdown', (e) => {
     render();
     return;
   }
-  if (mode() === 'cut') {
-    if (data.cut !== undefined) return edit((p) => p.strokeCuts.splice(+data.cut, 1));
-    if (data.fillcut !== undefined) return edit((p) => p.fillCuts.splice(+data.fillcut, 1));
-  }
   $('drawing').setPointerCapture(e.pointerId);
   drag = { start: at, screen: { x: e.clientX, y: e.clientY } };
+  if (mode() !== 'cut') return;
+  // Whether these are clicks or drags shows when the pointer is released.
+  if (data.cut !== undefined) drag.cut = +data.cut;
+  else if (data.end !== undefined) Object.assign(drag, { fillcut: +data.fillcut, end: data.end });
+  else if (data.fillcut !== undefined) drag.line = +data.fillcut;
 });
 
 $('drawing').addEventListener('pointermove', (e) => {
@@ -580,11 +651,14 @@ $('drawing').addEventListener('pointermove', (e) => {
   }
   const at = paperPoint(e);
   const g = $('drawing').firstChild;
+  drag.moved ||= Math.hypot(e.clientX - drag.screen.x, e.clientY - drag.screen.y) > 4;
   if (mode() === 'move') {
     g.querySelector('.art').setAttribute('transform', `translate(${at.x - drag.start.x} ${at.y - drag.start.y})`);
+  } else if (movingCut()) {
+    if (drag.moved) dragCut(at);
   } else {
-    drag.line ??= el('line', { class: 'rubber' }, g);
-    for (const [k, v] of Object.entries({ x1: drag.start.x, y1: drag.start.y, x2: at.x, y2: at.y })) drag.line.setAttribute(k, v);
+    drag.rubber ??= el('line', { class: 'rubber' }, g);
+    for (const [k, v] of Object.entries({ x1: drag.start.x, y1: drag.start.y, x2: at.x, y2: at.y })) drag.rubber.setAttribute(k, v);
   }
 });
 
@@ -596,24 +670,43 @@ $('drawing').addEventListener('pointerup', (e) => {
     drag = null;
     return;
   }
-  const { start, screen, line } = drag;
-  drag = null;
-  line?.remove();
   const at = paperPoint(e);
-  const moved = Math.hypot(e.clientX - screen.x, e.clientY - screen.y) > 4;
+  const moved = drag.moved || Math.hypot(e.clientX - drag.screen.x, e.clientY - drag.screen.y) > 4;
+  if (movingCut()) {
+    if (moved) dragCut(at);
+    const held = drag;
+    drag = null;
+    if (held.cut !== undefined) {
+      return edit((p) => {
+        if (moved) p.strokeCuts[held.cut].t = held.t;
+        else p.strokeCuts.splice(held.cut, 1);
+      });
+    }
+    if (moved) return moveFillCut(held.fillcut, held.end, held.to);
+    return say('Drag a handle to move that end of the cut. Click the line to remove it.');
+  }
+  const { start, rubber, line } = drag;
+  drag = null;
+  rubber?.remove();
   if (mode() === 'move') {
     if (!moved) return renderDrawing();
     return edit((p) => { p.transform.dx += at.x - start.x; p.transform.dy += at.y - start.y; });
   }
   if (mode() !== 'cut') return;
   if (!moved) {
+    if (line !== undefined) {
+      return edit((p) => {
+        const gone = p.fillCuts[line];
+        p.fillCuts = p.fillCuts.filter((c) => !sameLine(c, gone));
+      });
+    }
     const hit = nearest(at);
     // The reach shrinks with zoom, but always covers the width of the line.
     const width = Math.max(0, ...view.pieces.filter((pc) => pc.element === hit?.element).map((pc) => pc.width ?? 0));
     if (!hit || hit.d > Math.max(3 / zoom.k, width / 2)) return say('Click closer to a line, or drag across a filled shape.');
     return edit((p) => { (p.strokeCuts ??= []).push({ element: hit.element, t: hit.t }); });
   }
-  const cut = view.elements.flatMap((element, i) => (element.kind === 'fill' && crosses(element, start, at) ? [i] : []));
+  const cut = crossed(start, at);
   if (!cut.length) return say('That line does not cross a filled shape.');
   return edit((p) => {
     for (const element of cut) {

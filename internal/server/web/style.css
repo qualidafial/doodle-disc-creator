@@ -45,8 +45,9 @@ svg * { vector-effect: non-scaling-stroke; }
 .source.line { fill: none; vector-effect: none; stroke-linecap: butt; stroke-linejoin: round; }
 .source.dot { stroke-linecap: round; }
 .hairline { fill: none; stroke-width: 1; pointer-events: none; }
-.cutmark {fill: #fff; stroke: #000; stroke-width: 1.5; cursor: pointer; }
-.fillcut { stroke: #000; stroke-width: 2.5; stroke-dasharray: 5 3; cursor: pointer; }
+.cutmark {fill: #fff; stroke: #000; stroke-width: 1.5; cursor: grab; }
+.fillcut { stroke: #000; stroke-width: 2.5; stroke-dasharray: 5 3; pointer-events: none; }
+.fillcut-target { stroke: transparent; stroke-width: 12; cursor: pointer; }
 .rubber { stroke: var(--accent); stroke-width: 2; stroke-dasharray: 4 3; }
 .issue { pointer-events: none; fill-opacity: .5; }
 .issue.error { fill: #e00; stroke: #e00; stroke-width: 2; }
