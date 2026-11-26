@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Doodle disc</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <label class="button">Import SVG<input id="importSvg" type="file" accept=".svg,image/svg+xml" hidden></label>
+  <label class="button">Open project<input id="openProject" type="file" accept=".json,application/json" hidden></label>
+  <button id="save" data-needs="project">Save project</button>
+  <button id="undo" disabled>Undo</button>
+  <span class="sep"></span>
+  <button id="suggest" data-needs="project" title="Replace cuts and numbering with an automatic split">Suggest split</button>
+  <button id="clearSplits" data-needs="project" title="Remove every cut and merge, then split by hand">Clear splits</button>
+  <button id="autofit" data-needs="project" title="Find a size and position that can be laid out">Auto-fit</button>
+  <button id="layout" data-needs="project" class="primary">Lay out</button>
+  <button id="reroll" data-needs="project" title="New random rotations for unlocked segments">Reroll</button>
+  <span class="sep"></span>
+  <button id="exportStl" data-needs="layout">Export STL</button>
+  <button id="exportSvg" data-needs="layout">Export SVG</button>
+  <button id="coupon" title="Calibration print for the current settings">Test coupon</button>
+  <span id="busy" hidden>Working…</span>
+</header>
+<div id="status" role="status">Import an SVG to start.</div>
+<main>
+  <aside id="left">
+    <h2>Numbers</h2>
+    <div class="row">
+      <button id="merge" data-needs="project" title="Give the selected pieces one number">Merge selected</button>
+      <button id="separate" data-needs="project" title="Give each selected piece its own number">Separate</button>
+    </div>
+    <div class="row"><button id="renumber" data-needs="layout" title="Number segments in order of rotation">Renumber around rim</button></div>
+    <ol id="segments"></ol>
+  </aside>
+
+  <section id="drawingPane">
+    <div class="bar">
+      <h2>Drawing</h2>
+      <label><input type="radio" name="mode" value="select" checked> Select</label>
+      <label><input type="radio" name="mode" value="cut"> Cut</label>
+      <label><input type="radio" name="mode" value="move"> Move</label>
+    </div>
+    <svg id="drawing" viewBox="-52 -52 104 104"></svg>
+    <p id="modeHelp" class="help"></p>
+    <div class="bar" id="transform">
+      <label>Scale <input data-t="scale" type="number" step="0.01" min="0.001"></label>
+      <label>X <input data-t="dx" type="number" step="0.5"></label>
+      <label>Y <input data-t="dy" type="number" step="0.5"></label>
+      <label>Rotate <input data-t="rotateDeg" type="number" step="5"></label>
+    </div>
+  </section>
+
+  <section id="discPane">
+    <div class="bar">
+      <h2>Disc</h2>
+      <button id="prev" data-needs="layout">◀</button>
+      <span id="step">–</span>
+      <button id="next" data-needs="layout">▶</button>
+      <label><input id="hideDisc" type="checkbox"> Remove disc</label>
+    </div>
+    <svg id="disc" viewBox="-52 -52 104 104"></svg>
+    <h3>Fill by radius</h3>
+    <svg id="demand" viewBox="0 0 200 50" preserveAspectRatio="none"></svg>
+    <p id="demandText" class="help"></p>
+  </section>
+
+  <aside id="right">
+    <h2>Issues</h2>
+    <ul id="issues"></ul>
+    <h2>Settings</h2>
+    <div class="row">
+      <select id="preset"><option value="">Material preset…</option></select>
+      <button id="resetParams">Defaults</button>
+    </div>
+    <div class="row"><label>Seed <input id="seed" type="number" min="0" step="1"></label></div>
+    <div id="params"></div>
+  </aside>
+</main>
+<script src="app.js" type="module"></script>
+</body>
+</html>

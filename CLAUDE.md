@@ -1,0 +1,31 @@
+# CLAUDE.md
+
+Go program with a browser UI that turns SVG art into 3D-printable doodle discs. See `README.md` for behaviour and architecture, `decisions/` for why.
+
+## Commands
+
+```sh
+go build ./cmd/doodledisc && ./doodledisc serve
+go test ./...                    # a few minutes; pipeline tests run real layouts
+go vet ./... && gofmt -l .
+scripts/ui-smoke.mjs [shot-dir]  # run after changing internal/server or web/
+```
+
+## Layout
+
+`cmd/doodledisc`, `internal/{project,svgimport,geom,segment,font,layout,mesh,pipeline,server}`, UI in `internal/server/web` (embedded; vanilla JS, no build step), sample art in `testdata/`.
+
+Dependencies: `github.com/ctessum/go.clipper`, `github.com/rclancey/go-earcut`. Nothing else.
+
+## Invariants
+
+- Millimetres, origin at disc centre, y up. SVG input is flipped on import.
+- Disc geometry = paper geometry rotated by `-angle`. Cutouts, numbers and rim marks all follow this.
+- Dimensions, printer settings and user-facing tuning go in `project.Params`. Its struct tags drive defaults, validation ranges and the settings UI, so a new field needs no UI code. Search heuristics may stay as package constants.
+- Use `Project.Effective()` for anything drawn from a stored layout: digits may have been auto-shrunk.
+- Layout is deterministic for a given project and seed. Parallel restarts run in fixed batches.
+- The raster in `layout/bitmap.go` must stay conservative; `layout.Verify` checks exact distances independently.
+- Raised features are one uniform stroke, a whole number of nozzle widths, with rounded ends.
+- Meshes must pass `mesh.CheckClosed`. Do not move vertices between building walls and faces.
+- Cut and segment anchors are stored in source coordinates.
+- A change to parameter names breaks saved projects and `-defaults` files.

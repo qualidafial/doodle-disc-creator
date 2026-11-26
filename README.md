@@ -1,0 +1,175 @@
+# Doodle disc creator
+
+Generates 3D-printable doodle discs from vector art.
+
+A doodle disc is a template disc (100 mm by default) that sits centred over a sheet of paper in a frame. The person drawing turns the disc until a number at the rim is upright at the frame's marker, finds the cutouts carrying the same number, fills them in, and moves on. When the disc is lifted the finished picture appears.
+
+The program breaks a drawing into numbered segments, rotates each by a different, random-looking angle so the picture stays hidden, and places everything so that nothing collides.
+
+## Quick start
+
+Requires Go 1.26 or newer.
+
+```sh
+go build ./cmd/doodledisc
+./doodledisc serve                 # http://127.0.0.1:8080
+```
+
+| Command | Purpose |
+|---|---|
+| `doodledisc serve [-addr host:port] [-defaults params.json]` | Run the browser UI |
+| `doodledisc params [-defaults params.json]` | Print the effective parameters as JSON |
+
+`-defaults` takes a JSON object with any subset of the parameters, for example `{"nozzle": 0.6, "minWeb": 2}`.
+
+The server has no authentication and binds to loopback by default.
+
+**Lay out** and **Auto-fit** log their progress to the server's terminal: each size tried, a status line every 2 s during a long search, and the outcome. Lines carry a request number and the time since the request began.
+
+## Workflow
+
+1. **Import SVG.** The drawing is centred, scaled to the art area and split automatically.
+2. **Edit the split** in the drawing view.
+   - *Cut* mode: click a line to cut it, drag across a filled shape to cut it, click a cut to remove it.
+   - *Select* mode: pick pieces, then **Merge selected** (one number) or **Separate**.
+   - *Move* mode: drag to move the drawing, scroll to resize.
+   - Reorder the number list to change drawing order.
+   - To split entirely by hand, press **Clear splits**: every shape returns to one uncut piece with its own number. Closed loops show an error until they have at least two cuts.
+3. **Auto-fit** searches downward from the size that fills the art area for a size and position that can be laid out. It replaces your position and usually moves the drawing off centre; see [Why drawings move off centre](#why-drawings-move-off-centre).
+4. **Lay out** keeps your position and chooses rotations and number placements. **Reroll** tries another arrangement. Type an angle to lock a segment there.
+5. **Check** the disc view: step through the numbers and watch the drawing build up. **Remove disc** shows the result.
+6. **Export STL.** **Save project** keeps everything in one JSON file. Files are named after the imported drawing: `cat.svg` gives `cat-doodle-disc.stl`, `cat-doodle-disc.svg` and the project `cat.json`.
+
+**Direction arrows** (Settings → Disc) help on busy discs: beside each rim number, an arrow points toward that segment's cutout number, one arrow per number. They are raised like the numbers, take extra room around the rim, and apply after **Lay out**.
+
+Red issues block layout or export. Orange warnings mark places that will print but may break; add a cut there. "Suggest split" and "Clear splits" discard manual edits (Undo restores them).
+
+### Preparing artwork
+
+| Input | Cutout |
+|---|---|
+| Stroked path | Slot: stroke width + pen allowance + twice the print compensation |
+| Filled shape | Opening: the shape grown by half the pen allowance + compensation |
+| Filled and stroked | One opening covering both |
+
+- Supported: paths, basic shapes, groups, transforms, `viewBox` and units, presentation attributes, `style`, and simple CSS selectors (tag, `.class`, `#id`).
+- Convert text and `<use>` to paths first. They are skipped with a warning, and clip paths, masks and dashes are ignored with a warning.
+- White paint counts as paper: it draws nothing and does not hide shapes below it.
+- Remove page backgrounds; a black background rectangle becomes one huge cutout.
+
+## Printing
+
+Defaults assume FDM, 0.4 mm nozzle, 0.2 mm layers, PLA or PETG.
+
+| Height | Content |
+|---|---|
+| 0 – 1.0 mm | Solid disc with cutouts |
+| 1.0 – 1.2 mm | Raised numbers, underlines and rim ticks |
+
+Print flat, as exported. For two colours without an automatic changer, pause for a filament change at **Z = 1.0 mm** (the base thickness).
+
+**Calibrate first.** **Test coupon** exports a small plate using the current settings:
+
+| Row (top to bottom) | Tests |
+|---|---|
+| Five slots | Nominal width −0.4, −0.2, 0, +0.2, +0.4 mm; set the pen allowance or print compensation from the best fit |
+| Five slot pairs | Web of 0.5, 0.75, 1, 1.5 and 2 × the minimum web |
+| Digits 1–10 | Legibility at the cutout digit height |
+
+## Parameters
+
+All are editable in the settings panel and stored in the project file. The main ones:
+
+| Parameter | Default | Notes |
+|---|---|---|
+| Disc diameter / base thickness | 100 / 1.0 mm | Radial layout follows the diameter |
+| Rim numbers: distance inside disc edge | 3 mm | Increase if the frame overlaps the numbers. The tick always ends at the edge |
+| Direction arrows / arrow length | off / 4 mm | Arrows sit within the rim number band |
+| Frame marker angle | 90° (12 o'clock) | Counter-clockwise from 3 o'clock; numbers rotate to match |
+| Nozzle / layer height | 0.4 / 0.2 mm | Heights must be whole layers |
+| Pen allowance / print compensation | 1.5 / 0.1 mm | PETG preset uses 0.15 mm compensation |
+| Min web / min neck | 1.5 / 3 mm | Material between cutouts / width below which a tongue's length matters |
+| Longest narrow tongue / taper angle | 6 mm / 15° | See *Fragile tongues* below |
+| Always split corners sharper than | 180° (never) | Lower it to force cuts at corners |
+| Digit height / stroke | 4 mm / 2 nozzle widths | Stroke is always a whole number of nozzle widths |
+| Auto-shrink floor | 3.5 mm | See below |
+| Raised height | 0.2 mm | |
+| Extra distance to other cutouts | 1.5 mm | Number ambiguity margin |
+| Longest auto-split piece / target segments | 45 mm / 12 | The target is a goal for merging, not a limit |
+
+If the segments do not fit with full-size numbers, **Lay out** shrinks the digits only as far as needed, down to the auto-shrink floor, and reports it. Set the floor to 4 mm to forbid going below the smallest printable height.
+
+Changing size-related parameters can push the drawing outside the art area; run **Auto-fit** again.
+
+## How layout works
+
+### Coordinates
+
+Millimetres, origin at the disc centre, y up. The *paper frame* is what the person sees; the *disc frame* is the printed part. Segment *i* has paper geometry `g_i` and angle `θ_i`: everything belonging to it (cutout, cutout numbers, rim number and tick) is defined upright in the paper frame and rotated by `−θ_i` into the disc. Turning the disc counter-clockwise by `θ_i` brings it back, numbers upright.
+
+### Constraints
+
+- Cutouts are at least the minimum web apart.
+- Every disjoint cutout has its own number, within 3 mm of it and at least 1.5 mm farther from every other segment's cutout.
+- Rim numbers keep their own minimum gap.
+- The disc stays in one piece.
+- Every number is underlined, so 6/9 and upside-down 0, 1 and 8 cannot be confused.
+
+### Why drawings move off centre
+
+Rotation preserves distance from the centre. At any radius, all cutouts together can use at most 360°, and only one segment can cover the centre itself. A circle centred on the disc can therefore never fit. The "Fill by radius" chart shows this demand.
+
+## Architecture
+
+A single Go binary serves a stateless JSON API and an embedded vanilla-JavaScript UI. The browser holds the project document; every request sends it and receives the derived state.
+
+```mermaid
+flowchart LR
+  SVG --> svgimport --> segment --> layout --> mesh --> STL
+  project[(project JSON)] --- pipeline
+  pipeline -.drives.-> svgimport & segment & layout & mesh
+  server --> pipeline
+  web[browser UI] <--> server
+```
+
+| Package | Responsibility |
+|---|---|
+| `cmd/doodledisc` | Command line |
+| `internal/project` | Saved document; parameters, defaults, validation |
+| `internal/svgimport` | SVG to flattened strokes and filled regions |
+| `internal/geom` | Offsets, booleans, distances (wraps Clipper) |
+| `internal/segment` | Pieces from cuts, grouping, auto split, validation |
+| `internal/font` | Rounded single-stroke digits |
+| `internal/layout` | Rotation search, number placement, exact verification |
+| `internal/mesh` | Watertight extrusion, STL and SVG |
+| `internal/pipeline` | Ties the stages to a project; auto-fit, coupon |
+| `internal/server` | HTTP API and `web/` UI |
+
+**Project file.** It stores the source SVG, parameters, transform, cuts, segments and the layout. Cuts and segment membership are recorded in source coordinates (a fraction along a path, or a point inside a fill), so they survive moving, scaling and other edits.
+
+**Fragile tongues.** A tongue is a peninsula of disc material that one cutout wraps around, as inside a U. It is flagged when it is narrower than the min neck, its sides are parallel or pinch together, and it is longer than the longest allowed tongue. Sides diverging by at least the taper angle (15°) are allowed, so V shapes and star points stay whole.
+
+**Auto split.** Strokes are cut at the tip of such tongues, where they turn more than 270°, and when longer than the maximum piece length. Closed loops always get at least two cuts. Filled shapes whose cutout would enclose an island are cut through the hole. Small pieces are then merged toward the target count.
+
+**Layout search.** Each shape is rasterised into a polar bitmap, so rotating it is a circular bit shift and collision tests over all 768 angles are cheap. The raster is conservative: it never accepts shapes closer than required. Seeded restarts place segments greedily and, when one does not fit, lift a few competitors and retry. Among the successful restarts with the best rotation spread, the one with the clearest numbering wins. Exact polygon distances verify the result. The same project and seed give the same layout.
+
+**Mesh.** Raised shapes never overlap cutouts, so the solid is assembled directly from 2D polygons without 3D boolean operations, and is checked to be closed before export.
+
+Design decisions are recorded in [`decisions/`](decisions/README.md).
+
+## Development
+
+```sh
+go test ./...                       # takes a few minutes
+go vet ./...
+scripts/ui-smoke.mjs [shot-dir]     # headless browser test; Node 22+, Chromium
+FONT_SPECIMEN=/tmp/font.svg go test -run Specimen ./internal/font
+```
+
+## Limitations
+
+- Defaults have not been validated by a physical print.
+- No frame model; set the rim number distance and marker angle to match yours.
+- STL only, no 3MF or per-colour bodies.
+- Tongue warnings consider only tongues narrower than the min neck and wrapped by one connected cutout. Review the disc view.
+- Layout is a randomized search: failure does not prove no layout exists. Crowded drawings take several seconds.

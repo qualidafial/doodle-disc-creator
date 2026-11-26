@@ -1,0 +1,676 @@
+// The browser owns the project document; the server derives everything else.
+const $ = (id) => document.getElementById(id);
+const NS = 'http://www.w3.org/2000/svg';
+
+let config;        // defaults, parameter fields, presets
+let view = null;   // last server response
+let selected = new Set(); // piece indexes
+let history = [];
+let step = 0;      // segment shown at the marker
+let shownAngle = 0;
+let busy = false;
+
+const clone = (v) => JSON.parse(JSON.stringify(v));
+const color = (i) => `hsl(${(i * 137.508) % 360} 70% 50%)`;
+const mode = () => document.querySelector('input[name=mode]:checked').value;
+
+function el(tag, attrs = {}, parent) {
+  const e = document.createElementNS(NS, tag);
+  for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+  parent?.appendChild(e);
+  return e;
+}
+
+function html(tag, props = {}, ...children) {
+  const e = Object.assign(document.createElement(tag), props);
+  e.append(...children);
+  return e;
+}
+
+function say(text, isError = false) {
+  $('status').textContent = text;
+  $('status').classList.toggle('error', isError);
+}
+
+// --- server ---------------------------------------------------------------
+
+async function post(path, body) {
+  const res = await fetch(path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({ error: res.statusText }));
+    throw Object.assign(new Error(data.error), data);
+  }
+  return res;
+}
+
+// run sends one request at a time and applies the returned view.
+async function run(path, body, { remember = true, message = '' } = {}) {
+  if (busy) return false;
+  busy = true;
+  $('busy').hidden = false;
+  markInvalid([]);
+  const before = view && clone(view.project);
+  try {
+    const next = await (await post(path, body)).json();
+    if (remember && before) {
+      history.push(before);
+      if (history.length > 50) history.shift();
+    }
+    view = next;
+    selected = new Set([...selected].filter((k) => k < view.pieces.length));
+    step = Math.min(step, Math.max(0, view.segments.length - 1));
+    render();
+    say(message || summary());
+    return true;
+  } catch (err) {
+    say(err.message, true);
+    markInvalid(err.fields ?? []);
+    if (err.failure) drawDemand(err.failure.demand);
+    render(false);
+    return false;
+  } finally {
+    busy = false;
+    $('busy').hidden = true;
+    enable();
+  }
+}
+
+function summary() {
+  const parts = [`${view.segments.length} numbers, ${view.pieces.length} pieces`];
+  const errors = view.issues.filter((i) => i.level === 'error').length;
+  if (errors) parts.push(`${errors} errors to fix`);
+  if (view.laid) {
+    parts.push('laid out');
+    if (view.result?.spread !== undefined) {
+      parts.push(`closest rotations ${view.result.spread.toFixed(1)}° apart`);
+      parts.push(`least number clearance ${view.result.clarity.toFixed(1)} mm`);
+    }
+  }
+  if (view.importWarnings?.length) parts.push('import: ' + view.importWarnings.join('; '));
+  return parts.join(' · ');
+}
+
+// clearLayout drops placements that a geometry edit has made stale.
+function clearLayout(project) {
+  delete project.digitHeight;
+  for (const s of project.segments) {
+    delete s.labels;
+    if (!s.locked) delete s.angle;
+  }
+}
+
+// edit applies a change to a copy of the project and refreshes the view.
+function edit(change, { keepLayout = false } = {}) {
+  if (!view) return;
+  const project = clone(view.project);
+  change(project);
+  if (!keepLayout) clearLayout(project);
+  return run('/api/view', project);
+}
+
+async function download(path, body, name) {
+  try {
+    const blob = await (await post(path, body)).blob();
+    saveBlob(blob, name);
+    say(`Saved ${name}`);
+  } catch (err) {
+    say(err.message, true);
+    markInvalid(err.fields ?? []);
+  }
+}
+
+// baseName drops a file name's extension.
+const baseName = (name) => name.replace(/(?<=.)\.[^.]*$/, '');
+// fileName names the saved project after the imported drawing. Exports get a suffix
+// so that they never take the original artwork's name.
+const fileName = (extension) => `${view.project.name || 'doodle-disc'}.${extension}`;
+const exportName = (extension) => `${view.project.name ? `${view.project.name}-` : ''}doodle-disc.${extension}`;
+
+function saveBlob(blob, name) {
+  const a = html('a', { href: URL.createObjectURL(blob), download: name });
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+// --- rendering ------------------------------------------------------------
+
+function enable() {
+  for (const b of document.querySelectorAll('[data-needs]')) {
+    b.disabled = !view || (b.dataset.needs === 'layout' && !view.laid);
+  }
+  $('undo').disabled = history.length === 0;
+}
+
+function render(withDemand = true) {
+  enable();
+  renderParams();
+  if (!view) return;
+  renderDrawing();
+  renderSegments();
+  renderIssues();
+  renderDisc();
+  if (withDemand) drawDemand(view.demand);
+  for (const input of document.querySelectorAll('[data-t]')) {
+    input.value = +view.project.transform[input.dataset.t].toFixed(4);
+  }
+  $('seed').value = view.project.seed;
+}
+
+// scene clears an SVG and returns a y-up group sized to the disc.
+function scene(svg) {
+  const r = view.derived.radius * 1.04;
+  svg.setAttribute('viewBox', `${-r} ${-r} ${2 * r} ${2 * r}`);
+  svg.replaceChildren();
+  return el('g', { transform: 'scale(1,-1)' }, svg);
+}
+
+const polyline = (pts, closed) =>
+  'M' + pts.map((p) => `${p.x} ${p.y}`).join('L') + (closed ? 'Z' : '');
+
+function toPaper(t, p) {
+  const a = (t.rotateDeg * Math.PI) / 180;
+  const x = p.x * t.scale, y = p.y * t.scale;
+  return { x: x * Math.cos(a) - y * Math.sin(a) + t.dx, y: x * Math.sin(a) + y * Math.cos(a) + t.dy };
+}
+
+function toSource(t, p) {
+  const a = (-t.rotateDeg * Math.PI) / 180;
+  const x = p.x - t.dx, y = p.y - t.dy;
+  return { x: (x * Math.cos(a) - y * Math.sin(a)) / t.scale, y: (x * Math.sin(a) + y * Math.cos(a)) / t.scale };
+}
+
+// pointAt returns the point at fraction t along an element's path.
+function pointAt(element, t) {
+  const pts = element.closed ? [...element.path, element.path[0]] : element.path;
+  const lengths = [0];
+  for (let i = 1; i < pts.length; i++) {
+    lengths.push(lengths[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y));
+  }
+  const want = (element.closed ? t - Math.floor(t) : t) * lengths.at(-1);
+  let i = 1;
+  while (i < pts.length - 1 && lengths[i] < want) i++;
+  const span = lengths[i] - lengths[i - 1];
+  const f = span ? (want - lengths[i - 1]) / span : 0;
+  return { x: pts[i - 1].x + f * (pts[i].x - pts[i - 1].x), y: pts[i - 1].y + f * (pts[i].y - pts[i - 1].y) };
+}
+
+// nearest finds the stroke position closest to p.
+function nearest(p) {
+  let best = null;
+  view.elements.forEach((element, index) => {
+    if (element.kind !== 'stroke') return;
+    const pts = element.closed ? [...element.path, element.path[0]] : element.path;
+    let length = 0, found = null;
+    for (let i = 1; i < pts.length; i++) {
+      const a = pts[i - 1], b = pts[i];
+      const dx = b.x - a.x, dy = b.y - a.y, l = Math.hypot(dx, dy);
+      const f = l ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / (l * l))) : 0;
+      const d = Math.hypot(p.x - a.x - f * dx, p.y - a.y - f * dy);
+      if (!found || d < found.d) found = { d, at: length + f * l };
+      length += l;
+    }
+    if (found && length && (!best || found.d < best.d)) best = { d: found.d, element: index, t: found.at / length };
+  });
+  return best;
+}
+
+function renderDrawing() {
+  const svg = $('drawing');
+  const g = scene(svg);
+  const d = view.derived;
+  el('circle', { r: d.radius, class: 'outline' }, g);
+  el('circle', { r: d.artRadius, class: 'guide' }, g);
+  el('circle', { r: 0.6, class: 'guide' }, g);
+  // The disc and guides stay put; only the artwork moves in Move mode.
+  const art = el('g', { class: 'art' }, g);
+  view.pieces.forEach((pc, k) => {
+    const path = el('path', {
+      d: pc.cutout, fill: color(pc.segment), stroke: color(pc.segment),
+      class: 'piece' + (selected.has(k) ? ' selected' : ''), 'data-piece': k,
+    }, art);
+    el('title', {}, path).textContent = `Number ${pc.segment + 1}`;
+  });
+  for (const pc of view.pieces) {
+    if (pc.path) el('path', { d: polyline(pc.path, pc.closed), class: 'centre' }, art);
+  }
+  for (const issue of view.issues) {
+    if (issue.area) el('path', { d: issue.area, class: `issue ${issue.level}` }, art);
+  }
+  if (mode() === 'cut') {
+    const t = view.project.transform;
+    (view.project.strokeCuts ?? []).forEach((c, i) => {
+      const element = view.elements[c.element];
+      if (!element?.path) return;
+      const p = pointAt(element, c.t);
+      el('circle', { cx: p.x, cy: p.y, r: 1, class: 'cutmark', 'data-cut': i }, art);
+    });
+    (view.project.fillCuts ?? []).forEach((c, i) => {
+      const a = toPaper(t, c.a), b = toPaper(t, c.b);
+      el('line', { x1: a.x, y1: a.y, x2: b.x, y2: b.y, class: 'fillcut', 'data-fillcut': i }, art);
+    });
+  }
+  svg.classList.toggle('cut', mode() === 'cut');
+  svg.classList.toggle('move', mode() === 'move');
+  $('modeHelp').textContent = {
+    select: 'Click pieces to select them, then merge or separate.',
+    cut: 'Click a line to cut it. Drag across a filled shape to cut it. Click a cut to remove it.',
+    move: 'Drag to move the drawing. Scroll to resize it.',
+  }[mode()];
+}
+
+function renderSegments() {
+  const list = $('segments');
+  list.replaceChildren();
+  const segments = view.project.segments;
+  segments.forEach((s, i) => {
+    const angle = html('input', {
+      type: 'number', step: 1, min: 0, max: 360, placeholder: 'angle', title: 'Disc rotation; typing a value locks it',
+      value: s.angle === undefined ? '' : +s.angle.toFixed(1),
+    });
+    angle.onchange = () => edit((p) => {
+      const seg = p.segments[i];
+      if (angle.value === '') { delete seg.angle; seg.locked = false; }
+      else { seg.angle = ((+angle.value % 360) + 360) % 360; seg.locked = true; }
+    });
+    const lock = html('input', { type: 'checkbox', checked: !!s.locked, disabled: s.angle === undefined, title: 'Lock rotation' });
+    lock.onchange = () => edit((p) => { p.segments[i].locked = lock.checked; }, { keepLayout: true });
+    const move = (delta) => reorder(i, i + delta);
+    const up = html('button', { textContent: '↑', disabled: i === 0, title: 'Earlier number', onclick: () => move(-1) });
+    const down = html('button', { textContent: '↓', disabled: i === segments.length - 1, title: 'Later number', onclick: () => move(1) });
+    const swatch = html('span', { className: 'swatch' });
+    swatch.style.background = color(i);
+    const picked = view.pieces.some((pc, k) => pc.segment === i && selected.has(k));
+    const li = html('li', { draggable: true, className: picked ? 'selected' : '' },
+      swatch, html('span', { className: 'num', textContent: i + 1 }), angle, lock, up, down);
+    li.onclick = (e) => {
+      if (e.target.closest('input,button')) return;
+      if (!e.shiftKey) selected.clear();
+      view.pieces.forEach((pc, k) => { if (pc.segment === i) selected.add(k); });
+      step = i;
+      render();
+    };
+    li.ondragstart = (e) => e.dataTransfer.setData('text/plain', i);
+    li.ondragover = (e) => e.preventDefault();
+    li.ondrop = (e) => { e.preventDefault(); reorder(+e.dataTransfer.getData('text/plain'), i); };
+    list.append(li);
+  });
+}
+
+function reorder(from, to) {
+  if (from === to || to < 0 || to >= view.project.segments.length) return;
+  edit((p) => p.segments.splice(to, 0, ...p.segments.splice(from, 1)));
+}
+
+function renderIssues() {
+  const list = $('issues');
+  list.replaceChildren();
+  for (const w of view.paramWarnings ?? []) {
+    list.append(html('li', { className: 'warning', textContent: `${w.field}: ${w.message}` }));
+  }
+  for (const issue of view.issues) {
+    const li = html('li', { className: issue.level, textContent: issue.message });
+    li.onclick = () => {
+      selected.clear();
+      view.pieces.forEach((pc, k) => { if (pc.segment === issue.segment - 1) selected.add(k); });
+      render();
+    };
+    list.append(li);
+  }
+  if (!list.children.length) list.append(html('li', { textContent: 'None' }));
+}
+
+function drawDemand(demand) {
+  const svg = $('demand');
+  svg.replaceChildren();
+  const n = demand.fill.length, top = Math.max(1.1, demand.peak);
+  demand.fill.forEach((v, i) => {
+    el('rect', { x: (200 * i) / n, y: 50 - (50 * v) / top, width: 200 / n, height: (50 * v) / top, class: v > 1 ? 'over' : '' }, svg);
+  });
+  el('line', { x1: 0, x2: 200, y1: 50 - 50 / top, y2: 50 - 50 / top }, svg);
+  $('demandText').textContent =
+    `Peak ${(100 * demand.peak).toFixed(0)}% at radius ${demand.at.toFixed(1)} mm. Centre on the left; 100% (dashed) cannot be exceeded.`;
+}
+
+let discGroup, drawnGroup, animation;
+
+function renderDisc() {
+  const svg = $('disc');
+  const g = scene(svg);
+  const d = view.derived;
+  const marker = view.project.params.markerDeg;
+  el('circle', { r: d.radius, class: 'outline' }, g);
+  drawnGroup = el('g', {}, g);
+  discGroup = el('g', {}, g);
+  const segments = view.project.segments;
+  if (view.laid) {
+    // Cutouts never overlap, so even-odd filling leaves them open.
+    const r = d.radius;
+    let body = `M${r} 0A${r} ${r} 0 1 0 ${-r} 0A${r} ${r} 0 1 0 ${r} 0Z`;
+    const holes = el('g', {}, null);
+    const full = [body];
+    view.segments.forEach((s, i) => {
+      const turn = -segments[i].angle;
+      holes.append(el('path', { d: s.cutout, transform: `rotate(${turn})` }));
+      full.push(rotatePath(s.cutout, turn));
+    });
+    el('path', { d: full.join(''), class: 'discBody', 'fill-rule': 'evenodd' }, discGroup);
+    view.segments.forEach((s, i) => {
+      el('path', { d: s.rim + s.numbers, class: 'raised', transform: `rotate(${-segments[i].angle})` }, discGroup);
+    });
+  }
+  // Frame marker, outside the rim.
+  const m = el('g', { transform: `rotate(${marker - 90})` }, g);
+  el('path', { d: `M0 ${d.radius}L-1.5 ${d.radius + 2}L1.5 ${d.radius + 2}Z`, class: 'marker' }, m);
+  showStep(false);
+}
+
+function rotatePath(path, deg) {
+  const a = (deg * Math.PI) / 180, c = Math.cos(a), s = Math.sin(a);
+  return path.replace(/(-?[\d.]+) (-?[\d.]+)/g, (_, x, y) => `${(x * c - y * s).toFixed(3)} ${(x * s + y * c).toFixed(3)}`);
+}
+
+function showStep(animate) {
+  if (!view) return;
+  drawnGroup.replaceChildren();
+  cancelAnimationFrame(animation);
+  if (!view.laid) {
+    $('step').textContent = 'not laid out';
+    return;
+  }
+  const hide = $('hideDisc').checked;
+  discGroup.style.display = hide ? 'none' : '';
+  for (let i = 0; i <= (hide ? view.segments.length - 1 : step); i++) {
+    el('path', { d: view.segments[i].cutout, class: 'drawn' }, drawnGroup);
+  }
+  $('step').textContent = `${step + 1} of ${view.segments.length}`;
+  const target = view.project.segments[step].angle;
+  const from = shownAngle;
+  const delta = ((((target - from) % 360) + 540) % 360) - 180;
+  const start = performance.now();
+  const frame = (now) => {
+    const f = animate ? Math.min(1, (now - start) / 350) : 1;
+    shownAngle = from + delta * f * (2 - f);
+    discGroup.setAttribute('transform', `rotate(${shownAngle})`);
+    if (f < 1) animation = requestAnimationFrame(frame);
+  };
+  frame(start);
+}
+
+// --- settings -------------------------------------------------------------
+
+function currentParams() {
+  return view ? view.project.params : pending;
+}
+let pending; // parameters chosen before a drawing is loaded
+
+function setParams(change) {
+  const params = clone(currentParams());
+  change(params);
+  if (view) return edit((p) => { p.params = params; });
+  pending = params;
+  renderParams();
+}
+
+function buildParams() {
+  const groups = new Map();
+  for (const f of config.fields) {
+    if (!groups.has(f.group)) {
+      const box = html('details', { open: f.group === 'Disc' }, html('summary', { textContent: f.group }));
+      groups.set(f.group, box);
+      $('params').append(box);
+    }
+    const input = f.boolean
+      ? html('input', { type: 'checkbox', id: 'p-' + f.name })
+      : html('input', { type: 'number', id: 'p-' + f.name, min: f.min, max: f.max, step: f.integer ? 1 : 'any' });
+    input.onchange = () => {
+      if (!f.boolean && input.value === '') return renderParams();
+      setParams((p) => {
+        if (f.boolean) p[f.name] = input.checked;
+        else p[f.name] = f.integer ? Math.round(+input.value) : +input.value;
+      });
+    };
+    const label = html('label', { className: 'param', htmlFor: input.id },
+      html('span', { textContent: f.label + (f.unit ? ` (${f.unit})` : '') }), input);
+    groups.get(f.group).append(label);
+  }
+  for (const preset of config.presets) $('preset').append(html('option', { textContent: preset.name, value: preset.name }));
+}
+
+function renderParams() {
+  const params = currentParams();
+  for (const f of config.fields) {
+    const input = $('p-' + f.name);
+    // Keep a rejected value visible so it can be corrected.
+    if (input.parentElement.classList.contains('invalid')) continue;
+    if (f.boolean) input.checked = params[f.name];
+    else input.value = params[f.name];
+  }
+}
+
+function markInvalid(fields) {
+  for (const row of document.querySelectorAll('.param')) {
+    row.classList.remove('invalid');
+    row.title = '';
+  }
+  for (const e of fields) {
+    const row = $('p-' + e.field)?.parentElement;
+    if (!row) continue;
+    row.classList.add('invalid');
+    row.title = e.message;
+    row.parentElement.open = true;
+  }
+}
+
+// --- drawing interaction --------------------------------------------------
+
+function paperPoint(event) {
+  const svg = $('drawing');
+  const p = new DOMPoint(event.clientX, event.clientY).matrixTransform(svg.getScreenCTM().inverse());
+  return { x: p.x, y: -p.y };
+}
+
+// crosses reports whether segment ab cuts through a fill element.
+function crosses(element, a, b) {
+  const side = (p, q, r) => Math.sign((q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x));
+  return element.rings.some((ring) => ring.some((c, i) => {
+    const d = ring[(i + 1) % ring.length];
+    return side(a, b, c) !== side(a, b, d) && side(c, d, a) !== side(c, d, b);
+  }));
+}
+
+let drag = null;
+
+$('drawing').addEventListener('pointerdown', (e) => {
+  if (!view || busy) return;
+  const at = paperPoint(e);
+  const data = e.target.dataset;
+  if (mode() === 'select') {
+    if (data.piece === undefined) selected.clear();
+    else {
+      const k = +data.piece;
+      if (!selected.delete(k)) selected.add(k);
+      step = view.pieces[k].segment;
+    }
+    render();
+    return;
+  }
+  if (mode() === 'cut') {
+    if (data.cut !== undefined) return edit((p) => p.strokeCuts.splice(+data.cut, 1));
+    if (data.fillcut !== undefined) return edit((p) => p.fillCuts.splice(+data.fillcut, 1));
+  }
+  $('drawing').setPointerCapture(e.pointerId);
+  drag = { start: at, screen: { x: e.clientX, y: e.clientY } };
+});
+
+$('drawing').addEventListener('pointermove', (e) => {
+  if (!drag) return;
+  const at = paperPoint(e);
+  const g = $('drawing').firstChild;
+  if (mode() === 'move') {
+    g.querySelector('.art').setAttribute('transform', `translate(${at.x - drag.start.x} ${at.y - drag.start.y})`);
+  } else {
+    drag.line ??= el('line', { class: 'rubber' }, g);
+    for (const [k, v] of Object.entries({ x1: drag.start.x, y1: drag.start.y, x2: at.x, y2: at.y })) drag.line.setAttribute(k, v);
+  }
+});
+
+$('drawing').addEventListener('pointercancel', () => { drag = null; render(); });
+
+$('drawing').addEventListener('pointerup', (e) => {
+  if (!drag) return;
+  const { start, screen, line } = drag;
+  drag = null;
+  line?.remove();
+  const at = paperPoint(e);
+  const moved = Math.hypot(e.clientX - screen.x, e.clientY - screen.y) > 4;
+  if (mode() === 'move') {
+    if (!moved) return renderDrawing();
+    return edit((p) => { p.transform.dx += at.x - start.x; p.transform.dy += at.y - start.y; });
+  }
+  if (mode() !== 'cut') return;
+  if (!moved) {
+    const hit = nearest(at);
+    if (!hit || hit.d > 3) return say('Click closer to a line, or drag across a filled shape.');
+    return edit((p) => { (p.strokeCuts ??= []).push({ element: hit.element, t: hit.t }); });
+  }
+  const cut = view.elements.flatMap((element, i) => (element.kind === 'fill' && crosses(element, start, at) ? [i] : []));
+  if (!cut.length) return say('That line does not cross a filled shape.');
+  return edit((p) => {
+    for (const element of cut) {
+      (p.fillCuts ??= []).push({ element, a: toSource(p.transform, start), b: toSource(p.transform, at) });
+    }
+  });
+});
+
+let wheelScale = 1, wheelTimer;
+$('drawing').addEventListener('wheel', (e) => {
+  if (!view || mode() !== 'move') return;
+  e.preventDefault();
+  wheelScale *= Math.exp(-e.deltaY * 0.0008);
+  $('drawing').querySelector('.art').setAttribute('transform', `scale(${wheelScale})`);
+  clearTimeout(wheelTimer);
+  wheelTimer = setTimeout(() => {
+    const k = wheelScale;
+    wheelScale = 1;
+    // Resize about the disc centre.
+    edit((p) => { p.transform.scale *= k; p.transform.dx *= k; p.transform.dy *= k; });
+  }, 250);
+}, { passive: false });
+
+// --- controls -------------------------------------------------------------
+
+function regroup(merge) {
+  if (!selected.size) return say('Select pieces in the drawing first.', true);
+  const picked = [...selected].map((k) => view.pieces[k]);
+  const key = (a) => JSON.stringify(a);
+  const keys = new Set(picked.map((pc) => key(pc.anchor)));
+  const target = Math.min(...picked.map((pc) => pc.segment));
+  selected.clear();
+  edit((p) => {
+    p.segments.forEach((s, i) => {
+      if (merge && i === target) return;
+      s.anchors = s.anchors.filter((a) => !keys.has(key(a)));
+    });
+    if (merge) {
+      const have = new Set(p.segments[target].anchors.map(key));
+      p.segments[target].anchors.push(...picked.map((pc) => pc.anchor).filter((a) => !have.has(key(a))));
+    } else {
+      p.segments.push(...picked.map((pc) => ({ anchors: [pc.anchor] })));
+    }
+    p.segments = p.segments.filter((s) => s.anchors.length);
+  });
+}
+
+async function renumber() {
+  const project = clone(view.project);
+  project.segments.sort((a, b) => a.angle - b.angle);
+  const locks = project.segments.map((s) => !!s.locked);
+  // Hold every rotation and only reposition the numbers.
+  for (const s of project.segments) { s.locked = true; delete s.labels; }
+  if (await run('/api/layout', project)) {
+    view.project.segments.forEach((s, i) => { s.locked = locks[i]; });
+    render();
+  }
+}
+
+$('merge').onclick = () => regroup(true);
+$('separate').onclick = () => regroup(false);
+$('renumber').onclick = renumber;
+$('suggest').onclick = () => {
+  if (confirm('Replace all cuts and numbering with a new suggestion?')) {
+    selected.clear();
+    run('/api/suggest', view.project);
+  }
+};
+$('clearSplits').onclick = () => {
+  if (!confirm('Remove all cuts and numbering, including locked angles?')) return;
+  selected.clear();
+  document.querySelector('input[name=mode][value=cut]').checked = true;
+  // With no segments listed, the server gives each uncut shape its own number.
+  edit((p) => { p.strokeCuts = []; p.fillCuts = []; p.segments = []; });
+};
+$('autofit').onclick = () => run('/api/autofit', view.project);
+$('layout').onclick = () => run('/api/layout', view.project);
+$('reroll').onclick = () => run('/api/layout', { ...view.project, seed: view.project.seed + 1 });
+$('seed').onchange = () => edit((p) => { p.seed = Math.max(0, Math.round(+$('seed').value || 0)); });
+$('undo').onclick = async () => {
+  const last = history.pop();
+  if (last && !(await run('/api/view', last, { remember: false }))) history.push(last);
+  enable();
+};
+$('save').onclick = () =>
+  saveBlob(new Blob([JSON.stringify(view.project, null, 2)], { type: 'application/json' }), fileName('json'));
+$('exportStl').onclick = () => download('/api/export/stl', view.project, exportName('stl'));
+$('exportSvg').onclick = () => download('/api/export/svg', view.project, exportName('svg'));
+$('coupon').onclick = () => download('/api/coupon', currentParams(), 'coupon.stl');
+$('resetParams').onclick = () => setParams((p) => Object.assign(p, config.defaults));
+$('preset').onchange = () => {
+  const preset = config.presets.find((p) => p.name === $('preset').value);
+  $('preset').value = '';
+  if (preset) setParams((p) => Object.assign(p, preset.values));
+};
+$('prev').onclick = () => { step = (step + view.segments.length - 1) % view.segments.length; showStep(true); };
+$('next').onclick = () => { step = (step + 1) % view.segments.length; showStep(true); };
+$('hideDisc').onchange = () => showStep(false);
+for (const radio of document.querySelectorAll('input[name=mode]')) radio.onchange = () => view && renderDrawing();
+for (const input of document.querySelectorAll('[data-t]')) {
+  input.onchange = () => edit((p) => { p.transform[input.dataset.t] = +input.value; });
+}
+
+$('importSvg').onchange = async (e) => {
+  const file = e.target.files[0];
+  e.target.value = '';
+  if (!file) return;
+  selected.clear();
+  step = 0;
+  say('Importing…');
+  await run('/api/new', { name: baseName(file.name), svg: await file.text(), params: currentParams() });
+};
+
+$('openProject').onchange = async (e) => {
+  const file = e.target.files[0];
+  e.target.value = '';
+  if (!file) return;
+  let project;
+  try {
+    project = JSON.parse(await file.text());
+  } catch (err) {
+    return say(`Not a project file: ${err.message}`, true);
+  }
+  selected.clear();
+  step = 0;
+  // Projects saved without a name take the project file's.
+  project.name ||= baseName(file.name);
+  await run('/api/view', project);
+};
+
+window.addEventListener('beforeunload', (e) => { if (history.length) e.preventDefault(); });
+
+config = await (await fetch('/api/config')).json();
+pending = clone(config.defaults);
+buildParams();
+render();

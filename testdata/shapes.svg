@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 80">
+  <style>.line { fill: none; stroke: #000; stroke-width: 0.8 }</style>
+  <!-- star -->
+  <polygon class="line" points="25,8 30,24 47,24 33,34 38,50 25,40 12,50 17,34 3,24 20,24"/>
+  <!-- donut -->
+  <path fill-rule="evenodd" d="M70 28a16 16 0 1 0 32 0a16 16 0 1 0-32 0zM78 28a8 8 0 1 0 16 0a8 8 0 1 0-16 0z"/>
+  <!-- self-crossing loop -->
+  <path class="line" d="M30 70C80 40 80 80 55 74S40 55 90 66"/>
+</svg>
