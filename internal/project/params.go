@@ -30,7 +30,12 @@ type Params struct {
 	LayerHeight float64 `json:"layerHeight" group:"Printer" label:"Layer height" unit:"mm" default:"0.2" min:"0.04" max:"1"`
 	PrintComp   float64 `json:"printComp" group:"Printer" label:"Print compensation per side" unit:"mm" default:"0.1" min:"-1" max:"1"`
 
-	PenAllowance float64 `json:"penAllowance" group:"Spacing" label:"Pen allowance (diameter)" unit:"mm" default:"1.5" min:"0.1" max:"10"`
+	// PenAllowance applies to strokes: even a hairline needs a channel that a
+	// blunt pencil fits into. Filled shapes are wide enough to need only
+	// FillAllowance, enough to get the pencil close to their edges.
+	PenAllowance  float64 `json:"penAllowance" group:"Spacing" label:"Pen allowance for strokes (diameter)" unit:"mm" default:"1.5" min:"0.1" max:"10"`
+	FillAllowance float64 `json:"fillAllowance" group:"Spacing" label:"Pen allowance for fills (diameter)" unit:"mm" default:"0.5" min:"0" max:"10"`
+
 	MinWeb       float64 `json:"minWeb" group:"Spacing" label:"Min web between cutouts" unit:"mm" default:"1.5" min:"0.1" max:"20"`
 	MinNeck      float64 `json:"minNeck" group:"Spacing" label:"Min neck (tongue width limit)" unit:"mm" default:"3" min:"0" max:"20"`
 	NumberGap    float64 `json:"numberGap" group:"Spacing" label:"Min gap around numbers" unit:"mm" default:"0.8" min:"0.1" max:"10"`
@@ -155,7 +160,8 @@ type Layout struct {
 	DigitsOuter float64 `json:"digitsOuter"` // top of rim digits
 	BandInner   float64 `json:"bandInner"`   // bottom of rim underline
 	ArtRadius   float64 `json:"artRadius"`   // cutouts and their numbers stay inside
-	GrowRadius  float64 `json:"growRadius"`  // cutout growth around a pen path
+	StrokeGrow  float64 `json:"strokeGrow"`  // slot growth beyond each side of a stroke
+	FillGrow    float64 `json:"fillGrow"`    // opening growth beyond a filled shape
 }
 
 // Stroke is the width of every raised line: a whole number of nozzle widths.
@@ -197,7 +203,8 @@ func (p Params) Derived() Layout {
 	if p.MaxArtRadius > 0 {
 		l.ArtRadius = p.MaxArtRadius
 	}
-	l.GrowRadius = p.PenAllowance/2 + p.PrintComp
+	l.StrokeGrow = p.PenAllowance/2 + p.PrintComp
+	l.FillGrow = p.FillAllowance/2 + p.PrintComp
 	return l
 }
 
@@ -261,8 +268,10 @@ func (p Params) Validate() error {
 		}
 		bad(field, "art radius %.2f overlaps the rim numbers (limit %.2f)", l.ArtRadius, l.BandInner-p.NumberGap)
 	}
-	if l.GrowRadius <= 0 {
-		bad("printComp", "cancels the pen allowance")
+	if l.StrokeGrow <= 0 {
+		bad("printComp", "cancels the pen allowance for strokes")
+	} else if l.FillGrow < 0 {
+		bad("printComp", "cancels the pen allowance for fills")
 	}
 	if !wholeLayers(p.Thickness, p.LayerHeight) {
 		bad("thickness", "must be a whole number of %g mm layers", p.LayerHeight)

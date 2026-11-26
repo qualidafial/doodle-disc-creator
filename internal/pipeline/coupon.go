@@ -9,7 +9,7 @@ import (
 
 // Coupon returns a small calibration plate for the current parameters.
 //
-// Top row: slots whose nominal width is the pen allowance changed by -0.4,
+// Top row: slots whose nominal width is the stroke pen allowance changed by -0.4,
 // -0.2, 0, +0.2 and +0.4 mm (left to right), print compensation included.
 // Middle row: slot pairs separated by 0.5, 0.75, 1, 1.5 and 2 × the minimum
 // web. Bottom row: the raised digits 1 to 10 at the cutout digit height.
@@ -17,7 +17,7 @@ func Coupon(p project.Params) (mesh.Plate, error) {
 	if err := p.Validate(); err != nil {
 		return mesh.Plate{}, err
 	}
-	grow := p.Derived().GrowRadius
+	grow := p.Derived().StrokeGrow
 	const slot, margin = 12.0, 4.0
 	var cuts, marks []geom.Region
 	line := func(x, y float64, r float64) {

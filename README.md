@@ -49,9 +49,11 @@ Red issues block layout or export. Orange warnings mark places that will print b
 
 | Input | Cutout |
 |---|---|
-| Stroked path | Slot: stroke width + pen allowance + twice the print compensation |
-| Filled shape | Opening: the shape grown by half the pen allowance + compensation |
-| Filled and stroked | One opening covering both |
+| Stroked path | Slot: stroke width + stroke pen allowance + twice the print compensation |
+| Filled shape | Opening: the shape grown by half the fill pen allowance + compensation |
+| Filled and stroked | One opening covering both, grown as a filled shape |
+
+The two allowances differ because even a hairline stroke needs a channel that a blunt pencil fits into, while a filled shape only needs room to get the pencil close to its edges. A very thin filled shape (line art drawn as outlines) gets an opening only its own width plus the fill allowance; raise that allowance if the pencil does not fit.
 
 - Supported: paths, basic shapes, groups, transforms, `viewBox` and units, presentation attributes, `style`, and simple CSS selectors (tag, `.class`, `#id`).
 - Convert text and `<use>` to paths first. They are skipped with a warning, and clip paths, masks and dashes are ignored with a warning.
@@ -73,7 +75,7 @@ Print flat, as exported. For two colours without an automatic changer, pause for
 
 | Row (top to bottom) | Tests |
 |---|---|
-| Five slots | Nominal width −0.4, −0.2, 0, +0.2, +0.4 mm; set the pen allowance or print compensation from the best fit |
+| Five slots | Nominal width −0.4, −0.2, 0, +0.2, +0.4 mm; set the stroke pen allowance or print compensation from the best fit |
 | Five slot pairs | Web of 0.5, 0.75, 1, 1.5 and 2 × the minimum web |
 | Digits 1–10 | Legibility at the cutout digit height |
 
@@ -89,7 +91,8 @@ All are editable in the settings panel and stored in the project file. The main 
 | Number segments in order around the disc | on | With 10 or more segments, every number gets the room of a two-digit one |
 | Frame marker angle | 90° (12 o'clock) | Counter-clockwise from 3 o'clock; numbers rotate to match |
 | Nozzle / layer height | 0.4 / 0.2 mm | Heights must be whole layers |
-| Pen allowance / print compensation | 1.5 / 0.1 mm | PETG preset uses 0.15 mm compensation |
+| Pen allowance for strokes / fills (diameter) | 1.5 / 0.5 mm | See [Preparing artwork](#preparing-artwork) |
+| Print compensation per side | 0.1 mm | PETG preset uses 0.15 mm |
 | Min web / min neck | 1.5 / 3 mm | Material between cutouts / width below which a tongue's length matters |
 | Longest narrow tongue / taper angle | 6 mm / 15° | See *Fragile tongues* below |
 | Always split corners sharper than | 180° (never) | Lower it to force cuts at corners |
@@ -98,7 +101,7 @@ All are editable in the settings panel and stored in the project file. The main 
 | Raised height | 0.2 mm | |
 | Extra distance to other cutouts | 1.5 mm | Number ambiguity margin |
 | Longest auto-split piece / target segments | 45 mm / 12 | The target is a goal for merging, not a limit |
-| Overlap at cuts | 0 mm | The pen allowance already covers the joins; raise it to carry each piece past its cuts |
+| Overlap at cuts | 0 mm | The pen allowances already cover the joins; raise it to carry each piece past its cuts |
 
 If the segments do not fit with full-size numbers, **Lay out** shrinks the digits only as far as needed, down to the auto-shrink floor, and reports it. Set the floor to 4 mm to forbid going below the smallest printable height.
 

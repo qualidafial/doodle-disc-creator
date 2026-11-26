@@ -2,7 +2,7 @@
 
 - 0001 — Go single binary with an embedded vanilla-JS browser UI; stateless API, the browser holds the project
 - 0002 — Target FDM printing (0.4 mm nozzle, PLA/PETG), exporting binary STL
-- 0003 — SVG strokes become slots and fills become openings, each grown by the pen allowance
+- 0003 — SVG strokes become slots and fills become openings, each grown by the pen allowance (Superseded in part by 0020)
 - 0004 — [Closed loops are split across numbers; the split is suggested automatically and edited in the browser](0004-splitting.md) (Superseded in part by 0011)
 - 0005 — Every dimension, printer setting and user-facing tuning value is a parameter
 - 0006 — [Layout uses a conservative polar bitmap with randomized restarts and eviction](0006-layout-search.md) (Superseded in part by 0015)
@@ -19,3 +19,4 @@
 - 0017 — Pieces do not overlap at cuts by default, as the pen allowance already covers the joins; any overlap on a filled shape runs straight out from the cut face
 - 0018 — Numbers run clockwise around the disc by default: layout reserves the longest number's room for every segment, then numbers by rotation. This replaces renumbering a finished layout, which failed when a wider number no longer fitted
 - 0019 — Busy art is simplified by suppressing pieces. They are recorded by the art they cover (a stroke range or a filled area), not by a piece anchor, and a piece mostly covered is suppressed, so the choice survives cuts and a suggested split
+- 0020 — Strokes and fills have separate pen allowances (1.5 and 0.5 mm diameter): a stroke needs a channel a blunt pencil fits into, a fill only room to reach its edges. The stroke one keeps the name `penAllowance` so saved projects still load (Supersedes part of 0003)

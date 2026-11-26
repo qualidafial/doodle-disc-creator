@@ -47,7 +47,7 @@ func Place(d *svgimport.Drawing, t project.Transform, p project.Params) []Elemen
 			e.Region = src.Region.Map(t.Apply)
 		case svgimport.Stroke:
 			e.Width = src.Width * t.Scale
-			step := math.Max(0.1, densifyStep*(e.Width+2*p.Derived().GrowRadius))
+			step := math.Max(0.1, densifyStep*(e.Width+2*p.Derived().StrokeGrow))
 			path := src.Path.Map(t.Apply)
 			n := len(path)
 			if src.Closed {
@@ -197,7 +197,7 @@ func strokePiece(i int, e *Element, t0, t1 float64, cut bool, p project.Params) 
 		mid--
 	}
 	pc.Anchor = project.Anchor{Element: i, T: mid}
-	radius := e.Width/2 + p.Derived().GrowRadius
+	radius := e.Width/2 + p.Derived().StrokeGrow
 	l := e.Length()
 	switch {
 	case !cut:
@@ -235,7 +235,7 @@ func strokePiece(i int, e *Element, t0, t1 float64, cut bool, p project.Params) 
 }
 
 func fillPieces(i int, e *Element, cuts [][2]geom.Pt, p project.Params) []Piece {
-	grow := p.Derived().GrowRadius
+	grow := p.Derived().FillGrow
 	var cores []geom.Polygon
 	if len(cuts) == 0 {
 		cores = e.Region.Polygons()
