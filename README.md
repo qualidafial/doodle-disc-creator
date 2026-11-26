@@ -32,6 +32,7 @@ The server has no authentication and binds to loopback by default.
 2. **Edit the split** in the drawing view.
    - *Cut* mode: click a line to cut it, drag across a filled shape to cut it, click a cut to remove it. Drag a cut point to slide it along its line, or either end of a cut across a filled shape to re-aim it. This mode shows the artwork as imported, at its own stroke widths; the other modes show the cutouts. Scroll to zoom in for precise cuts (up to 20×), middle-drag or Shift-drag to pan, and scroll all the way out to reset.
    - *Select* mode: pick pieces, then **Merge selected** (one number) or **Separate**.
+   - To simplify busy art, select pieces and press **Suppress** (or Delete). They stay in the project, shown dashed, but get no cutout or number. **Restore** brings selected ones back. To drop only part of a line or shape, cut it first. Suppressed parts survive **Suggest split**; **Clear splits** keeps whole suppressed shapes and restores partial ones. **Auto-fit** sizes only what remains.
    - *Move* mode: drag to move the drawing, scroll to resize.
    - To choose the drawing order yourself, turn off **Number segments in order around the disc** (Settings → Disc) and reorder the number list.
    - To split entirely by hand, press **Clear splits**: every shape returns to one uncut piece with its own number. Closed loops show an error until they have at least two cuts.

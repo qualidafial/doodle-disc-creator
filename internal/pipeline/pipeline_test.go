@@ -1,6 +1,7 @@
 package pipeline
 
 import (
+	"encoding/json"
 	"errors"
 	"math"
 	"os"
@@ -396,4 +397,81 @@ func arrowsOn() project.Params {
 	p := project.Defaults()
 	p.DirectionArrows = true
 	return p
+}
+
+func TestSuppressedParts(t *testing.T) {
+	s, err := New(load(t, "face.svg"), project.Defaults())
+	if err != nil {
+		t.Fatal(err)
+	}
+	fit := func() float64 {
+		if _, err := s.AutoFit(); err != nil {
+			t.Fatal(err)
+		}
+		return s.Project.Transform.Scale
+	}
+	whole := fit()
+	all := len(s.Groups)
+	// Drop the outline, which is the first element and the widest.
+	for _, pc := range s.Pieces {
+		if pc.Element == 0 {
+			s.Project.Hidden = append(s.Project.Hidden, pc.HiddenPart(s.Project.Transform))
+		}
+	}
+	s.derive()
+	if len(s.Groups) >= all || len(s.Groups) == 0 {
+		t.Fatalf("%d segments, %d before", len(s.Groups), all)
+	}
+	if rest := fit(); rest <= whole*1.1 {
+		t.Errorf("scale %.3f without the outline, %.3f with it: auto-fit still makes room for it", rest, whole)
+	}
+	if _, err := s.Layout(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Plate(); err != nil {
+		t.Fatal(err)
+	}
+
+	// Saved and reopened, the parts stay suppressed.
+	data, err := json.Marshal(s.Project)
+	if err != nil {
+		t.Fatal(err)
+	}
+	proj, err := project.Decode(data, project.Defaults())
+	if err != nil {
+		t.Fatal(err)
+	}
+	again, err := Open(proj)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(again.Groups) != len(s.Groups) || !again.Laid {
+		t.Errorf("reopened: %d segments, laid %v", len(again.Groups), again.Laid)
+	}
+	// The record of each hidden piece is the one in the project, so that it can
+	// be found to restore the piece.
+	for _, pc := range again.Pieces {
+		if !pc.Hidden {
+			continue
+		}
+		part := pc.HiddenPart(proj.Transform)
+		if !slices.ContainsFunc(proj.Hidden, func(h project.Hidden) bool { return reflect.DeepEqual(h, part) }) {
+			t.Fatalf("no record matches a hidden piece of element %d", pc.Element)
+		}
+	}
+
+	// With everything suppressed there is nothing to do.
+	for _, pc := range s.Pieces {
+		s.Project.Hidden = append(s.Project.Hidden, pc.HiddenPart(s.Project.Transform))
+	}
+	s.derive()
+	if len(s.Groups) != 0 || s.Laid {
+		t.Fatalf("%d segments, laid %v", len(s.Groups), s.Laid)
+	}
+	if _, err := s.AutoFit(); err == nil {
+		t.Error("auto-fit of nothing succeeded")
+	}
+	if _, err := s.Layout(); err == nil {
+		t.Error("layout of nothing succeeded")
+	}
 }

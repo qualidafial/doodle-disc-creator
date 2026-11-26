@@ -55,6 +55,7 @@ func (s *State) derive() {
 	p := s.Project
 	s.Elements = segment.Place(s.Drawing, p.Transform, p.Params)
 	s.Pieces = segment.Pieces(s.Elements, p)
+	p.Hidden = segment.HiddenParts(s.Pieces, p.Transform)
 	p.Segments, s.Groups = segment.Assign(s.Pieces, p.Segments, p.Transform)
 	s.Issues = segment.Check(s.Groups, p.Params)
 	s.Laid = false
@@ -272,6 +273,26 @@ func (s *State) Plate() (mesh.Plate, error) {
 	}, nil
 }
 
+// visible is the drawing without its hidden parts, in source coordinates.
+func (s *State) visible() *svgimport.Drawing {
+	if len(s.Project.Hidden) == 0 {
+		return s.Drawing
+	}
+	t := s.Project.Transform
+	out := &svgimport.Drawing{}
+	for _, pc := range s.Pieces {
+		if pc.Hidden {
+			continue
+		}
+		line, area := pc.Source(s.Elements)
+		out.Elements = append(out.Elements, svgimport.Element{
+			Kind: pc.Kind, Path: line.Map(t.Invert), Closed: pc.Closed,
+			Width: pc.Width / t.Scale, Region: area.Map(t.Invert),
+		})
+	}
+	return out
+}
+
 // quickRestarts bounds trial layouts, as made while auto-fitting.
 const (
 	quickRestarts = 48
@@ -286,7 +307,11 @@ func (s *State) AutoFit() (float64, error) {
 	p := s.Project.Params
 	art := p.Derived().ArtRadius
 	rotate := s.Project.Transform.RotateDeg
-	base := fit(s.Drawing, p)
+	if len(s.Groups) == 0 {
+		return 0, errors.New("auto-fit: every part of the drawing is suppressed")
+	}
+	// Only what goes on the disc has to fit.
+	base := fit(s.visible(), p)
 	// Centre of the drawing in source coordinates.
 	centre := base.Invert(geom.Pt{})
 

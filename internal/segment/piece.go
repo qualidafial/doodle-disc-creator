@@ -137,6 +137,8 @@ type Piece struct {
 	core   geom.Region // fill piece before overlap
 	Anchor project.Anchor
 	Cutout geom.Region // paper frame
+	// Hidden pieces are left off the disc: they belong to no segment.
+	Hidden bool
 }
 
 // Source returns the piece's part of the drawing as imported, without the
@@ -359,6 +361,7 @@ func Pieces(els []Element, proj *project.Project) []Piece {
 			out = append(out, strokePiece(i, e, b[0], b[1], cut, proj.Params))
 		}
 	}
+	markHidden(out, proj)
 	return out
 }
 
@@ -406,10 +409,14 @@ type Group struct {
 
 // Assign resolves the project's segments against the pieces. It returns the
 // segments in canonical form (one anchor per piece, empty segments removed,
-// unclaimed pieces appended as new segments) with the matching groups.
+// unclaimed pieces appended as new segments) with the matching groups. Hidden
+// pieces are in none.
 func Assign(pieces []Piece, segs []project.Segment, t project.Transform) ([]project.Segment, []Group) {
 	owner := make([]bool, len(pieces))
-	var outS []project.Segment
+	for k := range pieces {
+		owner[k] = pieces[k].Hidden
+	}
+	outS := []project.Segment{}
 	var outG []Group
 	add := func(s project.Segment, ks []int) {
 		g := Group{Pieces: ks}

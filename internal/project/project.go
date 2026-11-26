@@ -51,6 +51,16 @@ type Anchor struct {
 	P       *geom.Pt `json:"p,omitempty"`
 }
 
+// Hidden is a part of the drawing left off the disc: fractions From to To of a
+// stroke (To may exceed 1 on a closed one), or an area of a filled shape in
+// source coordinates. A piece mostly inside hidden parts is hidden.
+type Hidden struct {
+	Element int         `json:"element"`
+	From    float64     `json:"from,omitempty"`
+	To      float64     `json:"to,omitempty"`
+	Area    geom.Region `json:"area,omitempty"`
+}
+
 // Segment is one numbered set of pieces. Its number is its list position + 1.
 type Segment struct {
 	Anchors []Anchor `json:"anchors"`
@@ -74,6 +84,7 @@ type Project struct {
 	StrokeCuts []StrokeCut `json:"strokeCuts"`
 	FillCuts   []FillCut   `json:"fillCuts"`
 	Segments   []Segment   `json:"segments"`
+	Hidden     []Hidden    `json:"hidden,omitempty"`
 	Seed       uint64      `json:"seed"`
 	// DigitHeight is the reduced digit height the layout needed, or zero.
 	DigitHeight float64 `json:"digitHeight,omitempty"`

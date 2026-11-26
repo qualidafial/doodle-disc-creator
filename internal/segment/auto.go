@@ -18,7 +18,9 @@ const (
 )
 
 // Suggest replaces the project's cuts and segments with an automatic split.
+// Hidden parts stay hidden.
 func Suggest(els []Element, proj *project.Project) {
+	fills := proj.FillCuts
 	proj.StrokeCuts, proj.FillCuts, proj.Segments = nil, nil, nil
 	for i := range els {
 		if els[i].Kind == svgimport.Stroke {
@@ -33,7 +35,8 @@ func Suggest(els []Element, proj *project.Project) {
 			}
 		}
 	}
-	pieces := Pieces(els, proj)
+	keepHidden(els, proj, fills)
+	pieces := slices.DeleteFunc(Pieces(els, proj), func(pc Piece) bool { return pc.Hidden })
 	for _, g := range merge(pieces, proj.Params) {
 		var s project.Segment
 		for _, k := range g {

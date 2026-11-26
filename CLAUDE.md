@@ -28,5 +28,7 @@ Dependencies: `github.com/ctessum/go.clipper`, `github.com/rclancey/go-earcut`. 
 - The raster in `layout/bitmap.go` must stay conservative; `layout.Verify` checks exact distances independently.
 - Raised features are one uniform stroke, a whole number of nozzle widths, with rounded ends.
 - Meshes must pass `mesh.CheckClosed`. Do not move vertices between building walls and faces.
-- Cut and segment anchors are stored in source coordinates.
+- Cut anchors, segment anchors and suppressed parts are stored in source coordinates.
+- Suppressed (`Hidden`) pieces stay in `State.Pieces` but belong to no group. Anything placing art on the disc must work from groups.
+- Layout may reorder `Project.Segments` (numbers in order around the disc); do not hold segment indexes across it.
 - A change to parameter names breaks saved projects and `-defaults` files.

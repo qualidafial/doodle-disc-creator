@@ -81,6 +81,8 @@ async function run(path, body, { remember = true, message = '' } = {}) {
 
 function summary() {
   const parts = [`${view.segments.length} numbers, ${view.pieces.length} pieces`];
+  const suppressed = view.pieces.filter((pc) => pc.segment < 0).length;
+  if (suppressed) parts.push(`${suppressed} suppressed`);
   const errors = view.issues.filter((i) => i.level === 'error').length;
   if (errors) parts.push(`${errors} errors to fix`);
   if (view.laid) {
@@ -243,18 +245,24 @@ function renderDrawing() {
   // Cuts are placed on the artwork itself, so Cut mode shows it as imported
   // rather than as the cutouts.
   const cutting = mode() === 'cut';
-  view.pieces.forEach((pc, k) => {
-    const path = cutting ? sourceShape(pc, art, color(pc.segment)) : el('path', {
-      d: pc.cutout, fill: color(pc.segment), stroke: color(pc.segment),
-      class: selected.has(k) ? 'selected' : '',
+  // Suppressed pieces go underneath, so that they never take a click meant for
+  // a visible one.
+  const shown = (pc) => pc.segment >= 0;
+  const order = view.pieces.map((_, k) => k).sort((a, b) => shown(view.pieces[a]) - shown(view.pieces[b]));
+  for (const k of order) {
+    const pc = view.pieces[k];
+    const paint = shown(pc) ? color(pc.segment) : '#888';
+    const path = cutting ? sourceShape(pc, art, paint) : el('path', {
+      d: pc.cutout, fill: paint, stroke: paint, class: selected.has(k) ? 'selected' : '',
     }, art);
     path.classList.add('piece');
+    if (!shown(pc)) path.classList.add('suppressed');
     path.dataset.piece = k;
-    el('title', {}, path).textContent = `Number ${pc.segment + 1}`;
-  });
+    el('title', {}, path).textContent = shown(pc) ? `Number ${pc.segment + 1}` : 'Suppressed';
+  }
   if (!cutting) {
     for (const pc of view.pieces) {
-      if (pc.path) el('path', { d: polyline(pc.path, pc.closed), class: 'centre' }, art);
+      if (pc.path && shown(pc)) el('path', { d: polyline(pc.path, pc.closed), class: 'centre' }, art);
     }
   }
   for (const issue of view.issues) {
@@ -288,7 +296,7 @@ function renderDrawing() {
   svg.classList.toggle('cut', mode() === 'cut');
   svg.classList.toggle('move', mode() === 'move');
   $('modeHelp').textContent = {
-    select: 'Click pieces to select them, then merge or separate.',
+    select: 'Click pieces to select them, then merge, separate or suppress them. Delete suppresses.',
     cut: 'Click a line to cut it. Drag across a filled shape to cut it. Drag a cut point or the end of a '
       + 'cut line to move it; click a cut point or line to remove it. Scroll to zoom; middle-drag or Shift-drag to pan.',
     move: 'Drag to move the drawing. Scroll to resize it.',
@@ -454,7 +462,7 @@ function showStep(animate) {
   }
   if (source) {
     for (const pc of view.pieces) {
-      if (pc.segment <= last) sourceShape(pc, drawnGroup, '#111');
+      if (pc.segment >= 0 && pc.segment <= last) sourceShape(pc, drawnGroup, '#111');
     }
   }
   $('step').textContent = `${step + 1} of ${view.segments.length}`;
@@ -594,6 +602,30 @@ function dragCut(at) {
   });
 }
 
+// moveHiddenEnds keeps a suppressed part of a stroke ending at a cut that is
+// moving to t.
+function moveHiddenEnds(p, cut, t) {
+  const { closed } = view.elements[cut.element];
+  const meets = (u) => {
+    const d = closed ? Math.abs(u - cut.t) % 1 : Math.abs(u - cut.t);
+    return Math.min(d, closed ? 1 - d : d) < 1e-6;
+  };
+  for (const h of p.hidden ?? []) {
+    if (h.element !== cut.element || h.area) continue;
+    let from = h.from ?? 0, to = h.to ?? 0;
+    const start = meets(from), end = meets(to);
+    if (!start && !end) continue;
+    if (start) from = t;
+    if (end) to = t;
+    if (closed) {
+      while (to <= from) to += 1;
+      while (to - from > 1) to -= 1;
+    }
+    h.from = Math.min(from, to);
+    h.to = Math.max(from, to);
+  }
+}
+
 // moveFillCut moves one end of a cut line, which may then cross other shapes.
 function moveFillCut(index, end, to) {
   const t = view.project.transform;
@@ -631,7 +663,7 @@ $('drawing').addEventListener('pointerdown', (e) => {
     else {
       const k = +data.piece;
       if (!selected.delete(k)) selected.add(k);
-      step = view.pieces[k].segment;
+      if (view.pieces[k].segment >= 0) step = view.pieces[k].segment;
     }
     render();
     return;
@@ -681,8 +713,9 @@ $('drawing').addEventListener('pointerup', (e) => {
     drag = null;
     if (held.cut !== undefined) {
       return edit((p) => {
-        if (moved) p.strokeCuts[held.cut].t = held.t;
-        else p.strokeCuts.splice(held.cut, 1);
+        if (!moved) return p.strokeCuts.splice(held.cut, 1);
+        moveHiddenEnds(p, p.strokeCuts[held.cut], held.t);
+        p.strokeCuts[held.cut].t = held.t;
       });
     }
     if (moved) return moveFillCut(held.fillcut, held.end, held.to);
@@ -740,10 +773,35 @@ $('drawing').addEventListener('wheel', (e) => {
 
 // --- controls -------------------------------------------------------------
 
+// selection lists the selected pieces that are, or are not, suppressed.
+function selection(suppressed) {
+  return [...selected].map((k) => view.pieces[k]).filter((pc) => (pc.segment < 0) === suppressed);
+}
+
+const key = (v) => JSON.stringify(v);
+
+function suppress() {
+  const picked = selection(false);
+  if (!picked.length) return say('Select pieces in the drawing first.', true);
+  const keys = new Set(picked.map((pc) => key(pc.anchor)));
+  edit((p) => {
+    for (const s of p.segments) s.anchors = s.anchors.filter((a) => !keys.has(key(a)));
+    p.segments = p.segments.filter((s) => s.anchors.length);
+    (p.hidden ??= []).push(...picked.map((pc) => pc.hide));
+  });
+}
+
+function restore() {
+  const picked = selection(true);
+  if (!picked.length) return say('Select suppressed pieces, shown dashed, to restore them.', true);
+  const keys = new Set(picked.map((pc) => key(pc.hide)));
+  // With their records gone, the server gives the pieces new numbers.
+  edit((p) => { p.hidden = (p.hidden ?? []).filter((h) => !keys.has(key(h))); });
+}
+
 function regroup(merge) {
-  if (!selected.size) return say('Select pieces in the drawing first.', true);
-  const picked = [...selected].map((k) => view.pieces[k]);
-  const key = (a) => JSON.stringify(a);
+  const picked = selection(false);
+  if (!picked.length) return say('Select pieces in the drawing first.', true);
   const keys = new Set(picked.map((pc) => key(pc.anchor)));
   const target = Math.min(...picked.map((pc) => pc.segment));
   selected.clear();
@@ -764,6 +822,15 @@ function regroup(merge) {
 
 $('merge').onclick = () => regroup(true);
 $('separate').onclick = () => regroup(false);
+$('suppress').onclick = suppress;
+$('restore').onclick = restore;
+window.addEventListener('keydown', (e) => {
+  if (e.key !== 'Delete' && e.key !== 'Backspace') return;
+  // Leave the keys to anything being typed into.
+  if (!view || mode() !== 'select' || e.target.matches('input:not([type=radio], [type=checkbox]), select, textarea')) return;
+  e.preventDefault();
+  suppress();
+});
 $('suggest').onclick = () => {
   if (confirm('Replace all cuts and numbering with a new suggestion?')) {
     selected.clear();

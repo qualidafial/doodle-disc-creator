@@ -39,7 +39,10 @@ svg * { vector-effect: non-scaling-stroke; }
 .guide { fill: none; stroke: #999; stroke-dasharray: 3 3; }
 .piece:not(.source) { fill-opacity: .55; stroke-width: 1; }
 .piece.selected { fill-opacity: .9; stroke: #000; stroke-width: 2.5; }
-.centre { fill: none; stroke: #222; stroke-width: 1; pointer-events: none; }
+.piece.suppressed:not(.source) { fill-opacity: .12; stroke-dasharray: 3 3; }
+.piece.suppressed.selected:not(.source) { fill-opacity: .4; stroke-dasharray: none; }
+.piece.suppressed.source { opacity: .35; }
+.centre {fill: none; stroke: #222; stroke-width: 1; pointer-events: none; }
 .source.area { stroke: none; }
 /* True width in millimetres, with flat ends so that pieces meet at the cuts. */
 .source.line { fill: none; vector-effect: none; stroke-linecap: butt; stroke-linejoin: round; }

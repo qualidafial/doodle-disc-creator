@@ -269,6 +269,39 @@ async function main() {
   expect(await count('#segments li') === numbers - 1, 'merge did not reduce the numbers');
   await click('undo');
 
+  // Suppressed pieces stay in the drawing but get no number and no cutout.
+  await evaluate("document.querySelectorAll('#segments li')[0].dispatchEvent(new MouseEvent('click', { bubbles: true }))");
+  const chosen = await count('#drawing .piece.selected');
+  await click('suppress');
+  expect(chosen > 0 && await count('#drawing .piece.suppressed') === chosen, 'the selection was not suppressed');
+  expect(await count('#segments li') === numbers - 1 && await count('#drawing .piece') === pieces, 'suppression left the wrong numbers or pieces');
+  await click('layout');
+  expect((await text('status')).includes(`${chosen} suppressed`), `status: ${await text('status')}`);
+  await evaluate("document.getElementById('hideDisc').click()");
+  expect(await count('#disc .source') === pieces - chosen, 'the disc view still draws suppressed art');
+  await evaluate("document.getElementById('hideDisc').click()");
+  await shoot('6-suppressed');
+  // A suppressed part follows the cut at its end, shrinking and growing again.
+  await evaluate("document.querySelector('input[value=cut]').click()");
+  const [head, inward, length] = await evaluate(`(() => {
+    const p = document.querySelector('#drawing .piece.suppressed');
+    const l = p.getTotalLength(), m = p.getScreenCTM();
+    return [0, 0.75].map((f) => { const q = p.getPointAtLength(l * f).matrixTransform(m); return { x: q.x, y: q.y }; }).concat(l);
+  })()`);
+  for (const [from, to, want] of [[head, inward, length / 4], [inward, head, length]]) {
+    await dragTo(from, to);
+    expect(await count('#drawing .piece.suppressed') === 1, 'moving a cut restored the suppressed part');
+    const now = await evaluate("document.querySelector('#drawing .piece.suppressed').getTotalLength()");
+    expect(Math.abs(now - want) < length * 0.05, `suppressed part is ${now} mm long, want ${want}`);
+  }
+  await evaluate("document.querySelector('input[value=select]').click()");
+  await click('restore');
+  expect(await count('#drawing .piece.suppressed') === 0 && await count('#segments li') === numbers, 'restore did not bring the pieces back');
+  await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Delete', code: 'Delete', windowsVirtualKeyCode: 46 });
+  await until('the Delete key', `${idle} && document.querySelectorAll('#drawing .piece.suppressed').length === ${chosen}`);
+  for (let i = 0; i < 6; i++) await click('undo');
+  expect(await count('#drawing .piece.suppressed') === 0 && await count('#segments li') === numbers, 'undo did not restore the drawing');
+
   // An invalid parameter is reported against its field.
   const set = async (id, value) => {
     await evaluate(`(() => { const i = document.getElementById('${id}'); i.value = '${value}'; i.dispatchEvent(new Event('change')); })()`);

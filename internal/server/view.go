@@ -42,12 +42,15 @@ type elementView struct {
 
 type pieceView struct {
 	Element int            `json:"element"`
-	Segment int            `json:"segment"` // 0-based
+	Segment int            `json:"segment"` // 0-based; -1 if hidden
 	Kind    svgimport.Kind `json:"kind"`
-	Anchor  project.Anchor `json:"anchor"`
-	Path    geom.Path      `json:"path,omitempty"`
-	Closed  bool           `json:"closed"`
-	Cutout  string         `json:"cutout"`
+	// Hide is what to add to the project to hide this piece, and what to
+	// remove to restore it.
+	Hide   project.Hidden `json:"hide"`
+	Anchor project.Anchor `json:"anchor"`
+	Path   geom.Path      `json:"path,omitempty"`
+	Closed bool           `json:"closed"`
+	Cutout string         `json:"cutout"`
 	// Line and Width, or Area, are the piece as drawn in the source art, without
 	// overlap or cutout allowance.
 	Line  geom.Path `json:"line,omitempty"`
@@ -110,13 +113,20 @@ func buildView(s *pipeline.State, result any) view {
 			v.Segments[i].Numbers = pathData(geom.Union(numbers...))
 		}
 		for _, k := range g.Pieces {
-			pc := s.Pieces[k]
-			line, area := pc.Source(s.Elements)
-			v.Pieces[k] = pieceView{
-				Element: pc.Element, Segment: i, Kind: pc.Kind, Anchor: pc.Anchor,
-				Path: pc.Path, Closed: pc.Closed, Cutout: pathData(pc.Cutout),
-				Line: line, Width: pc.Width, Area: pathData(area),
-			}
+			v.Pieces[k].Segment = i
+		}
+	}
+	for k, pc := range s.Pieces {
+		line, area := pc.Source(s.Elements)
+		of := v.Pieces[k].Segment
+		if pc.Hidden {
+			of = -1
+		}
+		v.Pieces[k] = pieceView{
+			Element: pc.Element, Segment: of, Kind: pc.Kind, Anchor: pc.Anchor,
+			Hide: pc.HiddenPart(s.Project.Transform),
+			Path: pc.Path, Closed: pc.Closed, Cutout: pathData(pc.Cutout),
+			Line: line, Width: pc.Width, Area: pathData(area),
 		}
 	}
 	for _, i := range s.Issues {
