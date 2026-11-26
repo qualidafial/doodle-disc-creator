@@ -218,6 +218,19 @@ function nearest(p) {
   return best;
 }
 
+// sourceShape draws a piece as it appears in the imported art.
+function sourceShape(pc, parent, paint) {
+  if (!pc.line) return el('path', { d: pc.area, fill: paint, class: 'source area' }, parent);
+  // A dot has no length, and only shows with round ends.
+  const dot = pc.line.every((p) => p.x === pc.line[0].x && p.y === pc.line[0].y);
+  const d = polyline(dot ? [pc.line[0], pc.line[0]] : pc.line, pc.closed);
+  // Keeps strokes thinner than a pixel visible.
+  el('path', { d, stroke: paint, class: 'hairline' }, parent);
+  return el('path', {
+    d, stroke: paint, 'stroke-width': pc.width, class: 'source line' + (dot ? ' dot' : ''),
+  }, parent);
+}
+
 function renderDrawing() {
   const svg = $('drawing');
   const g = scene(svg);
@@ -227,15 +240,22 @@ function renderDrawing() {
   el('circle', { r: 0.6, class: 'guide' }, g);
   // The disc and guides stay put; only the artwork moves in Move mode.
   const art = el('g', { class: 'art' }, g);
+  // Cuts are placed on the artwork itself, so Cut mode shows it as imported
+  // rather than as the cutouts.
+  const cutting = mode() === 'cut';
   view.pieces.forEach((pc, k) => {
-    const path = el('path', {
+    const path = cutting ? sourceShape(pc, art, color(pc.segment)) : el('path', {
       d: pc.cutout, fill: color(pc.segment), stroke: color(pc.segment),
-      class: 'piece' + (selected.has(k) ? ' selected' : ''), 'data-piece': k,
+      class: selected.has(k) ? 'selected' : '',
     }, art);
+    path.classList.add('piece');
+    path.dataset.piece = k;
     el('title', {}, path).textContent = `Number ${pc.segment + 1}`;
   });
-  for (const pc of view.pieces) {
-    if (pc.path) el('path', { d: polyline(pc.path, pc.closed), class: 'centre' }, art);
+  if (!cutting) {
+    for (const pc of view.pieces) {
+      if (pc.path) el('path', { d: polyline(pc.path, pc.closed), class: 'centre' }, art);
+    }
   }
   for (const issue of view.issues) {
     if (issue.area) el('path', { d: issue.area, class: `issue ${issue.level}` }, art);
@@ -246,20 +266,49 @@ function renderDrawing() {
       const element = view.elements[c.element];
       if (!element?.path) return;
       const p = pointAt(element, c.t);
-      el('circle', { cx: p.x, cy: p.y, r: 1, class: 'cutmark', 'data-cut': i }, art);
+      // Marks keep their size on screen, so they do not hide what is zoomed in on.
+      el('circle', { cx: p.x, cy: p.y, r: 1 / zoom.k, class: 'cutmark', 'data-cut': i }, art);
     });
     (view.project.fillCuts ?? []).forEach((c, i) => {
       const a = toPaper(t, c.a), b = toPaper(t, c.b);
       el('line', { x1: a.x, y1: a.y, x2: b.x, y2: b.y, class: 'fillcut', 'data-fillcut': i }, art);
     });
   }
+  if (mode() === 'cut') applyZoom();
   svg.classList.toggle('cut', mode() === 'cut');
   svg.classList.toggle('move', mode() === 'move');
   $('modeHelp').textContent = {
     select: 'Click pieces to select them, then merge or separate.',
-    cut: 'Click a line to cut it. Drag across a filled shape to cut it. Click a cut to remove it.',
+    cut: 'Click a line to cut it. Drag across a filled shape to cut it. Click a cut to remove it. '
+      + 'Scroll to zoom; middle-drag or Shift-drag to pan.',
     move: 'Drag to move the drawing. Scroll to resize it.',
   }[mode()];
+}
+
+// Cut mode can zoom in: k is the magnification and x, y the corner of the view.
+const maxZoom = 20;
+const unzoomed = () => ({ k: 1, x: 0, y: 0 });
+let zoom = unzoomed();
+
+// applyZoom shows the zoomed part of the drawing, keeping it within the disc.
+function applyZoom() {
+  const full = view.derived.radius * 1.04;
+  const size = (2 * full) / zoom.k;
+  const within = (v) => Math.min(Math.max(v, -full), full - size);
+  zoom.x = within(zoom.x);
+  zoom.y = within(zoom.y);
+  $('drawing').setAttribute('viewBox', `${zoom.x} ${zoom.y} ${size} ${size}`);
+}
+
+// zoomAt magnifies by factor, keeping the point under the pointer in place.
+function zoomAt(event, factor) {
+  const svg = $('drawing');
+  const p = new DOMPoint(event.clientX, event.clientY).matrixTransform(svg.getScreenCTM().inverse());
+  const box = svg.viewBox.baseVal;
+  const k = Math.min(maxZoom, Math.max(1, zoom.k * factor));
+  const shrink = zoom.k / k;
+  zoom = { k, x: p.x - (p.x - box.x) * shrink, y: p.y - (p.y - box.y) * shrink };
+  renderDrawing();
 }
 
 function renderSegments() {
@@ -383,8 +432,17 @@ function showStep(animate) {
   }
   const hide = $('hideDisc').checked;
   discGroup.style.display = hide ? 'none' : '';
-  for (let i = 0; i <= (hide ? view.segments.length - 1 : step); i++) {
-    el('path', { d: view.segments[i].cutout, class: 'drawn' }, drawnGroup);
+  const last = hide ? view.segments.length - 1 : step;
+  // With the source art shown, the filled cutouts are pale so that the pencil's
+  // allowance around the art stands out.
+  const source = $('showSource').checked;
+  for (let i = 0; i <= last; i++) {
+    el('path', { d: view.segments[i].cutout, class: source ? 'drawn allowance' : 'drawn' }, drawnGroup);
+  }
+  if (source) {
+    for (const pc of view.pieces) {
+      if (pc.segment <= last) sourceShape(pc, drawnGroup, '#111');
+    }
   }
   $('step').textContent = `${step + 1} of ${view.segments.length}`;
   const target = view.project.segments[step].angle;
@@ -486,6 +544,13 @@ let drag = null;
 
 $('drawing').addEventListener('pointerdown', (e) => {
   if (!view || busy) return;
+  if (mode() === 'cut' && (e.button === 1 || (e.button === 0 && e.shiftKey))) {
+    e.preventDefault(); // no autoscroll on the middle button
+    $('drawing').setPointerCapture(e.pointerId);
+    drag = { pan: { ...zoom }, screen: { x: e.clientX, y: e.clientY }, pixels: $('drawing').getScreenCTM().a };
+    return;
+  }
+  if (e.button !== 0) return;
   const at = paperPoint(e);
   const data = e.target.dataset;
   if (mode() === 'select') {
@@ -508,6 +573,11 @@ $('drawing').addEventListener('pointerdown', (e) => {
 
 $('drawing').addEventListener('pointermove', (e) => {
   if (!drag) return;
+  if (drag.pan) {
+    zoom.x = drag.pan.x - (e.clientX - drag.screen.x) / drag.pixels;
+    zoom.y = drag.pan.y - (e.clientY - drag.screen.y) / drag.pixels;
+    return applyZoom();
+  }
   const at = paperPoint(e);
   const g = $('drawing').firstChild;
   if (mode() === 'move') {
@@ -522,6 +592,10 @@ $('drawing').addEventListener('pointercancel', () => { drag = null; render(); })
 
 $('drawing').addEventListener('pointerup', (e) => {
   if (!drag) return;
+  if (drag.pan) {
+    drag = null;
+    return;
+  }
   const { start, screen, line } = drag;
   drag = null;
   line?.remove();
@@ -534,7 +608,9 @@ $('drawing').addEventListener('pointerup', (e) => {
   if (mode() !== 'cut') return;
   if (!moved) {
     const hit = nearest(at);
-    if (!hit || hit.d > 3) return say('Click closer to a line, or drag across a filled shape.');
+    // The reach shrinks with zoom, but always covers the width of the line.
+    const width = Math.max(0, ...view.pieces.filter((pc) => pc.element === hit?.element).map((pc) => pc.width ?? 0));
+    if (!hit || hit.d > Math.max(3 / zoom.k, width / 2)) return say('Click closer to a line, or drag across a filled shape.');
     return edit((p) => { (p.strokeCuts ??= []).push({ element: hit.element, t: hit.t }); });
   }
   const cut = view.elements.flatMap((element, i) => (element.kind === 'fill' && crosses(element, start, at) ? [i] : []));
@@ -548,8 +624,13 @@ $('drawing').addEventListener('pointerup', (e) => {
 
 let wheelScale = 1, wheelTimer;
 $('drawing').addEventListener('wheel', (e) => {
-  if (!view || mode() !== 'move') return;
+  if (!view || mode() === 'select') return;
   e.preventDefault();
+  if (mode() === 'cut') {
+    // Some browsers report lines rather than pixels.
+    if (!drag) zoomAt(e, Math.exp(-e.deltaY * (e.deltaMode === 1 ? 16 : 1) * 0.002));
+    return;
+  }
   wheelScale *= Math.exp(-e.deltaY * 0.0008);
   $('drawing').querySelector('.art').setAttribute('transform', `scale(${wheelScale})`);
   clearTimeout(wheelTimer);
@@ -636,6 +717,7 @@ $('preset').onchange = () => {
 $('prev').onclick = () => { step = (step + view.segments.length - 1) % view.segments.length; showStep(true); };
 $('next').onclick = () => { step = (step + 1) % view.segments.length; showStep(true); };
 $('hideDisc').onchange = () => showStep(false);
+$('showSource').onchange = () => showStep(false);
 for (const radio of document.querySelectorAll('input[name=mode]')) radio.onchange = () => view && renderDrawing();
 for (const input of document.querySelectorAll('[data-t]')) {
   input.onchange = () => edit((p) => { p.transform[input.dataset.t] = +input.value; });
@@ -647,6 +729,7 @@ $('importSvg').onchange = async (e) => {
   if (!file) return;
   selected.clear();
   step = 0;
+  zoom = unzoomed();
   say('Importing…');
   await run('/api/new', { name: baseName(file.name), svg: await file.text(), params: currentParams() });
 };
@@ -663,6 +746,7 @@ $('openProject').onchange = async (e) => {
   }
   selected.clear();
   step = 0;
+  zoom = unzoomed();
   // Projects saved without a name take the project file's.
   project.name ||= baseName(file.name);
   await run('/api/view', project);

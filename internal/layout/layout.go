@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"math/rand/v2"
 	"runtime"
 	"slices"
 	"sync"
@@ -92,83 +91,37 @@ type itemData struct {
 	parts     [][]labelMasks
 	shift     int // locked shift, or -1
 	weight    int
+	// first is the index of each part's first candidate among all candidates,
+	// and firstPart that of the first part among all parts.
+	first     []int
+	firstPart int
 }
 
 type occupancy struct {
-	cut, web, labelGap, labelAmb, rim bitmap
+	cut, labelGap bitmap
 }
 
 func (g grid) newOccupancy() *occupancy {
-	return &occupancy{g.newBitmap(), g.newBitmap(), g.newBitmap(), g.newBitmap(), g.newBitmap()}
+	return &occupancy{g.newBitmap(), g.newBitmap()}
 }
 
 func (o *occupancy) reset() {
-	for _, b := range []bitmap{o.cut, o.web, o.labelGap, o.labelAmb, o.rim} {
-		clear(b)
-	}
+	clear(o.cut)
+	clear(o.labelGap)
 }
 
 type solver struct {
 	g     grid
 	p     project.Params
 	items []itemData
-}
-
-func (s *solver) cutoutFits(o *occupancy, it *itemData, sh int) bool {
-	return !s.g.hits(o.web, it.cut, sh) && !s.g.hits(o.labelAmb, it.cut, sh) && !s.g.hits(o.rim, it.rim, sh)
+	// Totals over all items, and the pairwise collision tables.
+	candidates, parts int
+	pair              [][]angles // [i][j]: rotations of j relative to i that collide
+	near              [][]uint64 // see nearSet
 }
 
 func (s *solver) labelFits(o *occupancy, c *labelMasks, sh int) bool {
 	return !s.g.hits(o.labelGap, c.raw, sh) && !s.g.hits(o.cut, c.amb, sh)
-}
-
-func (s *solver) addCutout(o *occupancy, it *itemData, sh int) {
-	s.g.add(o.cut, it.cut, sh)
-	s.g.add(o.web, it.web, sh)
-	s.g.add(o.rim, it.rimG, sh)
-}
-
-func (s *solver) addLabel(o *occupancy, c *labelMasks, sh int) {
-	s.g.add(o.labelGap, c.gap, sh)
-	s.g.add(o.labelAmb, c.amb, sh)
-}
-
-// labels picks one candidate per part at shift sh, or reports failure. Numbers
-// of the same segment must also keep apart.
-func (s *solver) labels(o *occupancy, it *itemData, sh int, rng *rand.Rand, own []geom.Region) ([]int, bool) {
-	chosen := make([]int, len(it.parts))
-	own = own[:0]
-	for k, cands := range it.parts {
-		found := false
-		start := rng.IntN(len(cands))
-		for j := range cands {
-			c := (start + j) % len(cands)
-			if !s.labelFits(o, &cands[c], sh) {
-				continue
-			}
-			if slices.ContainsFunc(own, func(r geom.Region) bool {
-				return geom.Distance(r, cands[c].box) < s.p.NumberGap
-			}) {
-				continue
-			}
-			chosen[k], found = c, true
-			own = append(own, cands[c].box)
-			break
-		}
-		if !found {
-			return nil, false
-		}
-	}
-	return chosen, true
-}
-
-type attempt struct {
-	ok     bool
-	shifts []int
-	labels [][]int
-	failed int // index of the item that could not be placed
-	placed int
-	score  float64
 }
 
 func (s *solver) binDist(a, b int) int {
@@ -176,14 +129,13 @@ func (s *solver) binDist(a, b int) int {
 	return min(d, s.g.bins-d)
 }
 
-// Search limits. evictionsPerItem bounds the repair work of one restart.
+// Restart limits.
 const (
-	evictionsPerItem = 4
-	// lockedFirst outranks the size of any item in the placement order.
-	lockedFirst = 1e12
-	batch       = 32
+	batch = 32
 	// enough successful restarts to choose from.
 	enough = 24
+	// quickBatches look for several solutions before settling for any.
+	quickBatches = 2
 	// shortlist is the number of restarts compared for number clarity.
 	shortlist = 8
 	// clarityWeight trades mm of number clearance against degrees of spread.
@@ -191,180 +143,6 @@ const (
 	// progressInterval is how often a long search reports.
 	progressInterval = 2 * time.Second
 )
-
-// pickShift chooses a feasible rotation for item i given the placed items, with
-// the numbers that go with it.
-func (s *solver) pickShift(i int, o *occupancy, used []int, tight bool, origin int, rng *rand.Rand, sc *scratch) (int, []int, bool) {
-	it := &s.items[i]
-	feasible, weights := sc.feasible[:0], sc.weights[:0]
-	if it.shift >= 0 {
-		if s.cutoutFits(o, it, it.shift) {
-			feasible, weights = append(feasible, it.shift), append(weights, 1)
-		}
-	} else {
-		for k := range s.g.bins {
-			sh := (origin + k) % s.g.bins
-			if !s.cutoutFits(o, it, sh) {
-				continue
-			}
-			w := 1.0
-			if len(used) > 0 {
-				near := s.g.bins
-				for _, u := range used {
-					near = min(near, s.binDist(sh, u))
-				}
-				w = float64(near*near) + 1
-			}
-			feasible, weights = append(feasible, sh), append(weights, w)
-		}
-	}
-	for len(feasible) > 0 {
-		var pick int
-		if !tight {
-			var total float64
-			for _, w := range weights {
-				total += w
-			}
-			x := rng.Float64() * total
-			for pick = 0; pick < len(weights)-1 && x >= weights[pick]; pick++ {
-				x -= weights[pick]
-			}
-		}
-		sh := feasible[pick]
-		if chosen, ok := s.labels(o, it, sh, rng, sc.own); ok {
-			return sh, chosen, true
-		}
-		feasible = slices.Delete(feasible, pick, pick+1)
-		weights = slices.Delete(weights, pick, pick+1)
-	}
-	return 0, nil, false
-}
-
-func (s *solver) addItem(o *occupancy, a *attempt, i int) {
-	it := &s.items[i]
-	s.addCutout(o, it, a.shifts[i])
-	for k, c := range a.labels[i] {
-		s.addLabel(o, &it.parts[k][c], a.shifts[i])
-	}
-}
-
-type scratch struct {
-	feasible []int
-	weights  []float64
-	own      []geom.Region
-}
-
-// try runs one randomized placement. Items go in greedily; when one does not
-// fit, a few placed items sharing its radii are lifted and placed again after
-// it. Restarts alternate between spreading rotations apart, for concealment,
-// and first-fit packing, for crowded discs.
-func (s *solver) try(restart int, seed uint64, o *occupancy) attempt {
-	rng := rand.New(rand.NewPCG(seed, uint64(restart)))
-	n := len(s.items)
-	queue := make([]int, n)
-	key := make([]float64, n)
-	for i := range queue {
-		queue[i] = i
-		key[i] = float64(s.items[i].weight)
-		if restart > 1 {
-			key[i] *= 0.4 + 1.2*rng.Float64()
-		}
-		if s.items[i].shift >= 0 {
-			// Locked items go first, in an order that also varies by restart.
-			key[i] += lockedFirst
-		}
-	}
-	slices.SortStableFunc(queue, func(a, b int) int { return cmp.Compare(key[b], key[a]) })
-	tight := restart%3 == 2
-	origin := rng.IntN(s.g.bins)
-
-	o.reset()
-	a := attempt{shifts: make([]int, n), labels: make([][]int, n)}
-	sc := &scratch{feasible: make([]int, 0, s.g.bins), weights: make([]float64, 0, s.g.bins)}
-	var placed, used []int
-	var reserved *occupancy
-	for evictions := 0; len(queue) > 0; {
-		i := queue[0]
-		view := o
-		if s.items[i].shift >= 0 {
-			// Where the other locked cutouts will be is already known, so
-			// numbers chosen now must leave room for them.
-			if reserved == nil {
-				reserved = s.g.newOccupancy()
-			}
-			reserved.reset()
-			for _, j := range placed {
-				s.addItem(reserved, &a, j)
-			}
-			for j := range s.items {
-				if sh := s.items[j].shift; sh >= 0 && j != i && !slices.Contains(placed, j) {
-					s.addCutout(reserved, &s.items[j], sh)
-				}
-			}
-			view = reserved
-		}
-		sh, chosen, ok := s.pickShift(i, view, used, tight, origin, rng, sc)
-		if ok {
-			a.shifts[i], a.labels[i] = sh, chosen
-			s.addItem(o, &a, i)
-			placed, used = append(placed, i), append(used, sh)
-			queue = queue[1:]
-			a.placed = max(a.placed, len(placed))
-			continue
-		}
-		// Lift items that compete for the same radii. A locked item returns to
-		// its own rotation, but its numbers may then move.
-		var rivals []int
-		for k, j := range placed {
-			if s.items[j].overlaps(&s.items[i]) {
-				rivals = append(rivals, k)
-			}
-		}
-		if len(rivals) == 0 || evictions >= evictionsPerItem*n {
-			a.failed = i
-			return a
-		}
-		evictions++
-		rng.Shuffle(len(rivals), func(x, y int) { rivals[x], rivals[y] = rivals[y], rivals[x] })
-		rivals = rivals[:min(len(rivals), 1+rng.IntN(3))]
-		slices.Sort(rivals)
-		var lifted []int
-		for k := len(rivals) - 1; k >= 0; k-- {
-			at := rivals[k]
-			lifted = append(lifted, placed[at])
-			placed = slices.Delete(placed, at, at+1)
-			used = slices.Delete(used, at, at+1)
-		}
-		queue = slices.Insert(queue, 1, lifted...)
-		o.reset()
-		for _, j := range placed {
-			s.addItem(o, &a, j)
-		}
-		origin = rng.IntN(s.g.bins)
-	}
-	a.ok = true
-	if n > 1 {
-		minGap, sum := s.g.bins, 0
-		for i := range n {
-			near := s.g.bins
-			for j := range n {
-				if i != j {
-					near = min(near, s.binDist(a.shifts[i], a.shifts[j]))
-				}
-			}
-			minGap = min(minGap, near)
-			sum += near
-		}
-		a.score = (float64(minGap) + float64(sum)/float64(n)) * s.g.binDeg()
-	}
-	return a
-}
-
-// overlaps reports whether two items occupy any common radius.
-func (it *itemData) overlaps(o *itemData) bool {
-	a, b := it.web.rows, o.web.rows
-	return len(a) > 0 && len(b) > 0 && a[0] <= b[len(b)-1] && b[0] <= a[len(a)-1]
-}
 
 // polish moves every number to its clearest valid position: far from other
 // segments' cutouts relative to the distance to its own. It returns the
@@ -390,12 +168,12 @@ func (s *solver) polish(a *attempt) float64 {
 				for j := range n {
 					other := &s.items[j]
 					if j != i {
-						s.addCutout(o, other, a.shifts[j])
+						s.g.add(o.cut, other.cut, a.shifts[j])
 					}
 					for m, c := range a.labels[j] {
 						switch {
 						case j != i:
-							s.addLabel(o, &other.parts[m][c], a.shifts[j])
+							s.g.add(o.labelGap, other.parts[m][c].gap, a.shifts[j])
 						case m != k:
 							ownLabels = append(ownLabels, other.parts[m][c].box)
 						}
@@ -540,6 +318,13 @@ func Solve(items []Item, p project.Params, seed uint64, logf Logf) (*Result, err
 		}
 	}
 	logf("placing %d segments (%d candidate number positions), up to %d restarts", len(items), positions, p.Restarts)
+	s.prepare()
+	if i, j, locked, found := s.exclusion(); found {
+		if locked {
+			return nil, fail(j+1, "locked segments %d and %d collide; unlock one or change its angle", i+1, j+1)
+		}
+		return nil, fail(j+1, "segments %d and %d cannot both fit at any angles; move or scale the drawing, or split one of them", i+1, j+1)
+	}
 	var finished, found atomic.Int64
 	stop := heartbeat(func() {
 		logf("still searching: %d of up to %d restarts finished, %d solved", finished.Load(), p.Restarts, found.Load())
@@ -549,22 +334,33 @@ func Solve(items []Item, p project.Params, seed uint64, logf Logf) (*Result, err
 	// Restarts run in fixed batches, so stopping early stays deterministic.
 	results := make([]attempt, 0, p.Restarts)
 	succeeded := 0
-	for len(results) < p.Restarts && succeeded < enough {
+	walkers := make([]*walker, runtime.NumCPU())
+	// history carries the segments that blocked one batch into the next.
+	history := make([]float64, len(items))
+	// proof is an attempt that examined every possibility and found none.
+	var proof *attempt
+	for len(results) < p.Restarts && succeeded < enough && proof == nil {
+		// Once the quick batches are spent, one solution will do.
+		if succeeded > 0 && len(results) >= quickBatches*batch {
+			break
+		}
 		first := len(results)
 		results = results[:min(p.Restarts, first+batch)]
 		var next atomic.Int64
 		next.Store(int64(first))
-		for range runtime.NumCPU() {
+		for k := range walkers {
 			wg.Add(1)
 			go func() {
 				defer wg.Done()
-				o := s.g.newOccupancy()
 				for {
 					r := int(next.Add(1) - 1)
 					if r >= len(results) {
 						return
 					}
-					results[r] = s.try(r, seed, o)
+					if walkers[k] == nil {
+						walkers[k] = s.newWalker()
+					}
+					results[r] = walkers[k].try(r, seed, history)
 					if results[r].ok {
 						found.Add(1)
 					}
@@ -573,9 +369,15 @@ func Solve(items []Item, p project.Params, seed uint64, logf Logf) (*Result, err
 			}()
 		}
 		wg.Wait()
-		for _, a := range results[first:] {
+		for r, a := range results[first:] {
+			if a.impossible && proof == nil {
+				proof = &results[first+r]
+			}
 			if a.ok {
 				succeeded++
+			}
+			for i, v := range a.blame {
+				history[i] += v / float64(len(results)-first)
 			}
 		}
 	}
@@ -585,6 +387,14 @@ func Solve(items []Item, p project.Params, seed uint64, logf Logf) (*Result, err
 		if a.ok {
 			solved++
 		}
+	}
+	if solved == 0 && proof != nil {
+		locked := ""
+		if items[proof.failed].Angle != nil {
+			locked = " (it is locked; unlock it or change its angle)"
+		}
+		return nil, fail(proof.failed+1, "no arrangement of angles fits: segment %d cannot be placed with the others%s; move or scale the drawing, or split segments",
+			proof.failed+1, locked)
 	}
 	if solved == 0 {
 		// Report the segment that blocked the most complete attempts.
@@ -608,8 +418,8 @@ func Solve(items []Item, p project.Params, seed uint64, logf Logf) (*Result, err
 		if items[worst].Angle != nil {
 			locked = " (it is locked; unlock it or change its angle)"
 		}
-		return nil, fail(worst+1, "no layout found: segment %d would not fit%s; at most %d of %d segments were placed in %d attempts. Peak fill is %.0f%% at radius %.1f mm",
-			worst+1, locked, most, len(items), len(results), demand.Peak*100, demand.At)
+		return nil, fail(worst+1, "no layout found after %d attempts: segment %d would not fit%s; at most %d of %d segments were placed. Peak fill is %.0f%% at radius %.1f mm",
+			len(results), worst+1, locked, most, len(items), demand.Peak*100, demand.At)
 	}
 
 	stop()

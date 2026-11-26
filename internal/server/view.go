@@ -48,6 +48,11 @@ type pieceView struct {
 	Path    geom.Path      `json:"path,omitempty"`
 	Closed  bool           `json:"closed"`
 	Cutout  string         `json:"cutout"`
+	// Line and Width, or Area, are the piece as drawn in the source art, without
+	// overlap or cutout allowance.
+	Line  geom.Path `json:"line,omitempty"`
+	Width float64   `json:"width,omitempty"`
+	Area  string    `json:"area,omitempty"`
 }
 
 type segmentView struct {
@@ -106,9 +111,11 @@ func buildView(s *pipeline.State, result any) view {
 		}
 		for _, k := range g.Pieces {
 			pc := s.Pieces[k]
+			line, area := pc.Source(s.Elements)
 			v.Pieces[k] = pieceView{
 				Element: pc.Element, Segment: i, Kind: pc.Kind, Anchor: pc.Anchor,
 				Path: pc.Path, Closed: pc.Closed, Cutout: pathData(pc.Cutout),
+				Line: line, Width: pc.Width, Area: pathData(area),
 			}
 		}
 	}

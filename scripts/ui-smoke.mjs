@@ -140,14 +140,29 @@ async function main() {
   await new Promise((r) => setTimeout(r, 500));
   expect((await text('step')).startsWith('2 of'), `step: ${await text('step')}`);
   await shoot('3-step');
+  // The source art shows inside the cutouts filled so far, at its own width.
+  const sources = await count('#disc .source');
+  expect(sources > 0 && sources < pieces, `step 2 shows ${sources} of ${pieces} source shapes`);
+  const drawnWidths = await evaluate("[...document.querySelectorAll('#disc .source.line')].map((p) => parseFloat(getComputedStyle(p).strokeWidth) / +p.getAttribute('stroke-width'))");
+  expect(drawnWidths.every((r) => Math.abs(r - 1) < 1e-3), `disc view source widths: ${drawnWidths}`);
+  await evaluate("document.getElementById('showSource').click()");
+  expect(await count('#disc .source') === 0, 'source art was not hidden');
+  await evaluate("document.getElementById('showSource').click()");
   await evaluate("document.getElementById('hideDisc').click()");
+  expect(await count('#disc .source') === pieces, 'the result does not show all the source art');
   await shoot('4-result');
   await evaluate("document.getElementById('hideDisc').click()");
 
+
   // Cut a line with a real click, then undo.
   await evaluate("document.querySelector('input[value=cut]').click()");
+  // Cut mode shows the artwork as imported, not the enlarged cutouts.
+  expect(await count('#drawing .piece.source') === pieces, 'cut mode does not show the source shapes');
+  const widths = await evaluate("[...document.querySelectorAll('#drawing .piece.line')].map((p) => parseFloat(getComputedStyle(p).strokeWidth) / +p.getAttribute('stroke-width'))");
+  expect(widths.length > 0 && widths.every((r) => Math.abs(r - 1) < 1e-3), `source strokes are not at their own width: ${widths}`);
+  await shoot('5a-cut-mode');
   const at = await evaluate(`(() => {
-    const path = document.querySelector('#drawing .centre');
+    const path = document.querySelector('#drawing .piece.line');
     const p = path.getPointAtLength(path.getTotalLength() * 0.3).matrixTransform(path.getScreenCTM());
     return { x: p.x, y: p.y };
   })()`);
@@ -157,6 +172,41 @@ async function main() {
   await shoot('5-cut');
   await click('undo');
   expect(await count('#drawing .piece') === pieces, 'undo did not restore the pieces');
+
+  // The wheel zooms about the pointer, and cuts land where clicked.
+  const box = () => evaluate("(({ x, y, width }) => ({ x, y, width }))(document.getElementById('drawing').viewBox.baseVal)");
+  const under = (p) => evaluate(`(() => {
+    const m = document.getElementById('drawing').getScreenCTM().inverse();
+    const q = new DOMPoint(${p.x}, ${p.y}).matrixTransform(m);
+    return { x: q.x, y: q.y };
+  })()`);
+  const wheel = (p, deltaY) => cdp.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: p.x, y: p.y, deltaX: 0, deltaY });
+  const full = await box();
+  const target = await under(at);
+  for (let i = 0; i < 4; i++) await wheel(at, -300);
+  await until('the zoom', `document.getElementById('drawing').viewBox.baseVal.width < ${full.width / 8}`);
+  const near = await under(at);
+  // Wheel events carry whole pixels, up to 0.3 mm before zooming.
+  expect(Math.hypot(near.x - target.x, near.y - target.y) < 0.3, `zoom moved the point under the pointer: ${JSON.stringify([target, near])}`);
+  const mark = await evaluate("document.querySelector('#drawing .cutmark').getBoundingClientRect().width");
+  expect(mark < 30, `cut marks grew to ${mark} px`);
+  await shoot('5b-zoomed');
+  await mouse('mousePressed', at.x, at.y);
+  await mouse('mouseReleased', at.x, at.y);
+  await until('the zoomed cut', `${idle} && document.querySelectorAll('#drawing .piece').length === ${pieces + 1}`);
+  expect((await box()).width < full.width / 8, 'cutting reset the zoom');
+  await click('undo');
+  // Middle-drag pans without cutting.
+  const unpanned = await box();
+  const middle = (type, x) => cdp.send('Input.dispatchMouseEvent', { type, x, y: at.y, button: 'middle', buttons: type === 'mouseReleased' ? 0 : 4, clickCount: 1 });
+  await middle('mousePressed', at.x);
+  await middle('mouseMoved', at.x - 60);
+  await middle('mouseReleased', at.x - 60);
+  await until('the pan', `document.getElementById('drawing').viewBox.baseVal.x > ${unpanned.x}`);
+  expect(await count('#drawing .piece') === pieces, 'panning cut the drawing');
+  for (let i = 0; i < 8; i++) await wheel(at, 300);
+  await until('zooming out', `Math.abs(document.getElementById('drawing').viewBox.baseVal.width - ${full.width}) < 1e-3`);
+  expect(Math.abs((await box()).x - full.x) < 1e-3, 'zooming out did not recentre');
 
   // Select two pieces and merge them.
   await evaluate("document.querySelector('input[value=select]').click()");

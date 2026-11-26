@@ -2,7 +2,7 @@
 
 Generates 3D-printable doodle discs from vector art.
 
-A doodle disc is a template disc (100 mm by default) that sits centred over a sheet of paper in a frame. The person drawing turns the disc until a number at the rim is upright at the frame's marker, finds the cutouts carrying the same number, fills them in, and moves on. When the disc is lifted the finished picture appears.
+A doodle disc is a template disc (120 mm by default) that sits centred over a sheet of paper in a frame. The person drawing turns the disc until a number at the rim is upright at the frame's marker, finds the cutouts carrying the same number, fills them in, and moves on. When the disc is lifted the finished picture appears.
 
 The program breaks a drawing into numbered segments, rotates each by a different, random-looking angle so the picture stays hidden, and places everything so that nothing collides.
 
@@ -30,14 +30,14 @@ The server has no authentication and binds to loopback by default.
 
 1. **Import SVG.** The drawing is centred, scaled to the art area and split automatically.
 2. **Edit the split** in the drawing view.
-   - *Cut* mode: click a line to cut it, drag across a filled shape to cut it, click a cut to remove it.
+   - *Cut* mode: click a line to cut it, drag across a filled shape to cut it, click a cut to remove it. This mode shows the artwork as imported, at its own stroke widths; the other modes show the cutouts. Scroll to zoom in for precise cuts (up to 20×), middle-drag or Shift-drag to pan, and scroll all the way out to reset.
    - *Select* mode: pick pieces, then **Merge selected** (one number) or **Separate**.
    - *Move* mode: drag to move the drawing, scroll to resize.
    - Reorder the number list to change drawing order.
    - To split entirely by hand, press **Clear splits**: every shape returns to one uncut piece with its own number. Closed loops show an error until they have at least two cuts.
 3. **Auto-fit** searches downward from the size that fills the art area for a size and position that can be laid out. It replaces your position and usually moves the drawing off centre; see [Why drawings move off centre](#why-drawings-move-off-centre).
 4. **Lay out** keeps your position and chooses rotations and number placements. **Reroll** tries another arrangement. Type an angle to lock a segment there.
-5. **Check** the disc view: step through the numbers and watch the drawing build up. **Remove disc** shows the result.
+5. **Check** the disc view: step through the numbers and watch the drawing build up. **Remove disc** shows the result. With **Source art** on, the imported drawing is dark inside the pale cutouts, showing how much of each cutout is room for the pencil; turn it off to see the fully filled cutouts.
 6. **Export STL.** **Save project** keeps everything in one JSON file. Files are named after the imported drawing: `cat.svg` gives `cat-doodle-disc.stl`, `cat-doodle-disc.svg` and the project `cat.json`.
 
 **Direction arrows** (Settings → Disc) help on busy discs: beside each rim number, an arrow points toward that segment's cutout number, one arrow per number. They are raised like the numbers, take extra room around the rim, and apply after **Lay out**.
@@ -82,7 +82,7 @@ All are editable in the settings panel and stored in the project file. The main 
 
 | Parameter | Default | Notes |
 |---|---|---|
-| Disc diameter / base thickness | 100 / 1.0 mm | Radial layout follows the diameter |
+| Disc diameter / base thickness | 120 / 1.0 mm | Radial layout follows the diameter |
 | Rim numbers: distance inside disc edge | 3 mm | Increase if the frame overlaps the numbers. The tick always ends at the edge |
 | Direction arrows / arrow length | off / 4 mm | Arrows sit within the rim number band |
 | Frame marker angle | 90° (12 o'clock) | Counter-clockwise from 3 o'clock; numbers rotate to match |
@@ -151,7 +151,14 @@ flowchart LR
 
 **Auto split.** Strokes are cut at the tip of such tongues, where they turn more than 270°, and when longer than the maximum piece length. Closed loops always get at least two cuts. Filled shapes whose cutout would enclose an island are cut through the hole. Small pieces are then merged toward the target count.
 
-**Layout search.** Each shape is rasterised into a polar bitmap, so rotating it is a circular bit shift and collision tests over all 768 angles are cheap. The raster is conservative: it never accepts shapes closer than required. Seeded restarts place segments greedily and, when one does not fit, lift a few competitors and retry. Among the successful restarts with the best rotation spread, the one with the clearest numbering wins. Exact polygon distances verify the result. The same project and seed give the same layout.
+**Layout search.** Each shape is rasterised into a polar bitmap, so rotating it is a circular bit shift. The raster is conservative: it never accepts shapes closer than required.
+
+1. **Tabulate.** Whether two segments collide depends only on the difference between their rotations, so the colliding differences are computed once for every pair of segments and for every candidate number position against every other segment. If some pair has no workable difference, or two locked segments collide, layout fails at once and names them.
+2. **Search.** Each segment keeps the set of rotations still open to it, and each candidate number likewise. The segment with the fewest rotations left is placed next (locked ones first), at one of a sample of angles that leave the others most room and, in most restarts, are far from those already used. Placing it narrows every other set; if one empties, the angle is rejected, and when no angle works the search backs up.
+3. **Escalate.** The first 32 seeded restarts are quick. Each later batch of 32 may try twice as many angles and back up twice as often, up to 16 times the quick limits. Segments that blocked earlier batches are placed sooner. After two batches the first solution is accepted. A search that has examined every possibility stops there and reports that nothing fits.
+4. **Choose.** Among the successful restarts with the best rotation spread, the one with the clearest numbering wins. Exact polygon distances verify the result.
+
+The same project and seed give the same layout.
 
 **Mesh.** Raised shapes never overlap cutouts, so the solid is assembled directly from 2D polygons without 3D boolean operations, and is checked to be closed before export.
 
@@ -164,6 +171,7 @@ go test ./...                       # takes a few minutes
 go vet ./...
 scripts/ui-smoke.mjs [shot-dir]     # headless browser test; Node 22+, Chromium
 FONT_SPECIMEN=/tmp/font.svg go test -run Specimen ./internal/font
+LAYOUT_BENCH=1 go test -run LayoutBenchmark -timeout 60m -v ./internal/pipeline   # compare search changes
 ```
 
 ## Limitations
@@ -172,4 +180,4 @@ FONT_SPECIMEN=/tmp/font.svg go test -run Specimen ./internal/font
 - No frame model; set the rim number distance and marker angle to match yours.
 - STL only, no 3MF or per-colour bodies.
 - Tongue warnings consider only tongues narrower than the min neck and wrapped by one connected cutout. Review the disc view.
-- Layout is a randomized search: failure does not prove no layout exists. Crowded drawings take several seconds.
+- Layout is a randomized search. "No layout found after N attempts" does not prove that none exists; "cannot both fit" and "no arrangement of angles fits" mean none does at the current size and cuts. Crowded drawings take several seconds.

@@ -39,7 +39,7 @@ func TestAPI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	body, _ := json.Marshal(map[string]any{"svg": string(svg), "params": map[string]any{"discDiameter": 120}})
+	body, _ := json.Marshal(map[string]any{"svg": string(svg), "params": map[string]any{"discDiameter": 140}})
 	step := func(path string, body []byte) (proj json.RawMessage) {
 		w := call("POST", path, local, body)
 		if w.Code != http.StatusOK {

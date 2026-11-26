@@ -5,7 +5,7 @@
 - 0003 — SVG strokes become slots and fills become openings, each grown by the pen allowance
 - 0004 — [Closed loops are split across numbers; the split is suggested automatically and edited in the browser](0004-splitting.md) (Superseded in part by 0011)
 - 0005 — Every dimension, printer setting and user-facing tuning value is a parameter
-- 0006 — [Layout uses a conservative polar bitmap with randomized restarts and eviction](0006-layout-search.md)
+- 0006 — [Layout uses a conservative polar bitmap with randomized restarts and eviction](0006-layout-search.md) (Superseded in part by 0015)
 - 0007 — [Own SVG parser; ctessum/go.clipper for geometry](0007-dependencies.md)
 - 0008 — Every disjoint cutout is numbered, with a minimum extra distance to other segments' cutouts; all numbers are underlined
 - 0009 — Numbers and rim ticks are raised above a flat 1.0 mm base, so one manual filament change colours them
@@ -14,3 +14,5 @@
 - 0012 — Rim ticks end flush with the disc edge, to line up with the mark on the frame; rim numbers sit 3 mm inside it
 - 0013 — Optional direction arrows sit beside the rim numbers, one per cutout number, leaving the art area unchanged; leader lines were rejected as they would have to cross cutouts
 - 0014 — Disc exports are named `{drawing}-doodle-disc.{stl,svg}` so they never take the source art's name
+- 0015 — [Layout places the most constrained segment first, with forward checking, backtracking and escalating effort](0015-forward-checking.md) (Supersedes part of 0006)
+- 0016 — The default disc is 120 mm across, matching the actual disc; the original 100 mm figure was wrong

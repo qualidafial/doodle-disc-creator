@@ -9,6 +9,7 @@ go build ./cmd/doodledisc && ./doodledisc serve
 go test ./...                    # a few minutes; pipeline tests run real layouts
 go vet ./... && gofmt -l .
 scripts/ui-smoke.mjs [shot-dir]  # run after changing internal/server or web/
+LAYOUT_BENCH=1 go test -run LayoutBenchmark -timeout 60m -v ./internal/pipeline  # before and after search changes
 ```
 
 ## Layout

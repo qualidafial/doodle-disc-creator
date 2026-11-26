@@ -135,6 +135,20 @@ type Piece struct {
 	Cutout geom.Region // paper frame
 }
 
+// Source returns the piece's part of the drawing as imported, without the
+// overlap at cuts or the cutout allowance: the centreline of a stroke piece, or
+// the area of a fill piece. els are the elements the piece was made from.
+func (pc *Piece) Source(els []Element) (geom.Path, geom.Region) {
+	if pc.Kind == svgimport.Fill {
+		return nil, pc.core
+	}
+	e := &els[pc.Element]
+	if pc.Closed {
+		return e.Path, nil
+	}
+	return e.Sub(pc.T0, pc.T1), nil
+}
+
 // strokeBounds returns the piece boundaries produced by the cuts.
 func strokeBounds(e *Element, cuts []float64) [][2]float64 {
 	ts := make([]float64, 0, len(cuts))

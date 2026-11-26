@@ -37,10 +37,15 @@ h3 { font-size: 12px; margin: 10px 0 4px; }
 svg * { vector-effect: non-scaling-stroke; }
 .outline { fill: var(--paper); stroke: var(--line); }
 .guide { fill: none; stroke: #999; stroke-dasharray: 3 3; }
-.piece { fill-opacity: .55; stroke-width: 1; }
+.piece:not(.source) { fill-opacity: .55; stroke-width: 1; }
 .piece.selected { fill-opacity: .9; stroke: #000; stroke-width: 2.5; }
 .centre { fill: none; stroke: #222; stroke-width: 1; pointer-events: none; }
-.cutmark { fill: #fff; stroke: #000; stroke-width: 1.5; cursor: pointer; }
+.source.area { stroke: none; }
+/* True width in millimetres, with flat ends so that pieces meet at the cuts. */
+.source.line { fill: none; vector-effect: none; stroke-linecap: butt; stroke-linejoin: round; }
+.source.dot { stroke-linecap: round; }
+.hairline { fill: none; stroke-width: 1; pointer-events: none; }
+.cutmark {fill: #fff; stroke: #000; stroke-width: 1.5; cursor: pointer; }
 .fillcut { stroke: #000; stroke-width: 2.5; stroke-dasharray: 5 3; cursor: pointer; }
 .rubber { stroke: var(--accent); stroke-width: 2; stroke-dasharray: 4 3; }
 .issue { pointer-events: none; fill-opacity: .5; }
@@ -49,6 +54,8 @@ svg * { vector-effect: non-scaling-stroke; }
 .discBody { fill: var(--disc); fill-opacity: .93; stroke: #333; }
 .raised { fill: #14181d; }
 .drawn { fill: #333; }
+/* Warm, to stand apart from both the disc and the paper. */
+.drawn.allowance { fill: #ffcf70; }
 .marker { fill: var(--error); }
 #demand { width: 100%; height: 60px; background: var(--panel); border: 1px solid var(--line); }
 #demand rect { fill: var(--accent); }

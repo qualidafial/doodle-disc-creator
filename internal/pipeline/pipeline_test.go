@@ -267,11 +267,11 @@ func TestParamValidation(t *testing.T) {
 		t.Fatal(err)
 	}
 	l := project.Defaults().Derived()
-	if math.Abs(l.BandInner-41.7) > 1e-9 || math.Abs(l.ArtRadius-40.7) > 1e-9 {
+	if math.Abs(l.BandInner-51.7) > 1e-9 || math.Abs(l.ArtRadius-50.7) > 1e-9 {
 		t.Errorf("derived layout %+v", l)
 	}
 	p := project.Defaults()
-	p.MaxArtRadius = 45
+	p.MaxArtRadius = 55
 	var errs project.Errors
 	if !errors.As(p.Validate(), &errs) || errs[0].Field != "maxArtRadius" {
 		t.Errorf("got %v", p.Validate())
@@ -279,7 +279,9 @@ func TestParamValidation(t *testing.T) {
 }
 
 func TestNumbersShrinkWhenCrowded(t *testing.T) {
-	s, err := New(load(t, "face.svg"), project.Defaults())
+	small := project.Defaults()
+	small.DiscDiameter = 100
+	s, err := New(load(t, "face.svg"), small)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -321,7 +323,10 @@ func TestShrinkHeights(t *testing.T) {
 	}
 }
 
-// Renumbering around the rim holds every rotation and moves only numbers.
+// Renumbering around the rim holds every rotation and moves only numbers. With
+// the numbering unchanged that must succeed, as a solution is known to exist.
+// Renumbering can leave a wider number without a position, which has to be
+// reported as such rather than as a search that gave up.
 func TestRenumberWithAllRotationsHeld(t *testing.T) {
 	for _, file := range []string{"face.svg", "shapes.svg"} {
 		for seed := range uint64(3) {
@@ -336,14 +341,25 @@ func TestRenumberWithAllRotationsHeld(t *testing.T) {
 			if _, err := s.Layout(); err != nil {
 				t.Fatal(err)
 			}
+			hold := func() {
+				for i := range s.Project.Segments {
+					s.Project.Segments[i].Locked, s.Project.Segments[i].Labels = true, nil
+				}
+				s.derive()
+			}
+			hold()
+			if _, err := s.Layout(); err != nil {
+				t.Errorf("%s seed %d, same numbers: %v", file, seed+1, err)
+				continue
+			}
 			segs := s.Project.Segments
 			slices.SortStableFunc(segs, func(a, b project.Segment) int { return cmp.Compare(*a.Angle, *b.Angle) })
-			for i := range segs {
-				segs[i].Locked, segs[i].Labels = true, nil
-			}
-			s.derive()
+			hold()
 			if _, err := s.Layout(); err != nil {
-				t.Errorf("%s seed %d: %v", file, seed+1, err)
+				if !strings.Contains(err.Error(), "no arrangement of angles fits") {
+					t.Errorf("%s seed %d, renumbered: %v", file, seed+1, err)
+				}
+				t.Logf("%s seed %d: %v", file, seed+1, err)
 			}
 		}
 	}

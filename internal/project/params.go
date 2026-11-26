@@ -15,7 +15,7 @@ import (
 // Params holds all dimensions (millimetres and degrees) and tuning values.
 // The struct tags are the single source for defaults and the settings UI.
 type Params struct {
-	DiscDiameter float64 `json:"discDiameter" group:"Disc" label:"Diameter" unit:"mm" default:"100" min:"20" max:"500"`
+	DiscDiameter float64 `json:"discDiameter" group:"Disc" label:"Diameter" unit:"mm" default:"120" min:"20" max:"500"`
 	Thickness    float64 `json:"thickness" group:"Disc" label:"Base thickness (cutout layer)" unit:"mm" default:"1.0" min:"0.2" max:"10"`
 	RimReserve   float64 `json:"rimReserve" group:"Disc" label:"Rim numbers: distance inside disc edge" unit:"mm" default:"3" min:"0" max:"50"`
 	MarkerDeg    float64 `json:"markerDeg" group:"Disc" label:"Frame marker angle (CCW from 3 o'clock)" unit:"deg" default:"90" min:"-360" max:"360"`
