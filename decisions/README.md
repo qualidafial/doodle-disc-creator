@@ -17,3 +17,4 @@
 - 0015 — [Layout places the most constrained segment first, with forward checking, backtracking and escalating effort](0015-forward-checking.md) (Supersedes part of 0006)
 - 0016 — The default disc is 120 mm across, matching the actual disc; the original 100 mm figure was wrong
 - 0017 — Pieces do not overlap at cuts by default, as the pen allowance already covers the joins; any overlap on a filled shape runs straight out from the cut face
+- 0018 — Numbers run clockwise around the disc by default: layout reserves the longest number's room for every segment, then numbers by rotation. This replaces renumbering a finished layout, which failed when a wider number no longer fitted

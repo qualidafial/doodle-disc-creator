@@ -15,7 +15,8 @@ import (
 	"doodledisc/internal/project"
 )
 
-// Item is one segment to place. Item i carries number i+1.
+// Item is one segment to place. Item i carries number i+1, unless the numbers
+// are to run in order around the disc; see Result.Order.
 type Item struct {
 	Cutout geom.Region // paper frame
 	Angle  *float64    // fixed disc rotation, if locked
@@ -37,6 +38,9 @@ type Result struct {
 	Clarity float64 `json:"clarity"`
 	// Solved counts the restarts that placed every segment.
 	Solved int `json:"solved"`
+	// Order is set when numbers run in order around the disc: item Order[k]
+	// received number k+1. Placements stay indexed by item.
+	Order []int `json:"order,omitempty"`
 }
 
 // Demand is the fraction of each radius that the cutouts need, webs included.
@@ -232,7 +236,41 @@ type Logf func(format string, args ...any)
 
 // Solve places every item. The same input and seed always give the same result.
 // logf, if not nil, reports progress; long searches report periodically.
+//
+// With numbers in order around the disc, the order of the items does not affect
+// the result either, so laying out a renumbered drawing again changes nothing.
 func Solve(items []Item, p project.Params, seed uint64, logf Logf) (*Result, error) {
+	// at[k] is the caller's index of the item searched k-th.
+	at := make([]int, len(items))
+	for i := range at {
+		at[i] = i
+	}
+	if p.NumbersInOrder {
+		slices.SortStableFunc(at, func(a, b int) int { return compareItems(items[a], items[b]) })
+	}
+	sorted := make([]Item, len(items))
+	for k, i := range at {
+		sorted[k] = items[i]
+	}
+	res, err := solve(sorted, at, p, seed, logf)
+	if err != nil {
+		return nil, err
+	}
+	placements := make([]Placement, len(items))
+	for k, i := range at {
+		placements[i] = res.Placements[k]
+	}
+	res.Placements = placements
+	for n, k := range res.Order {
+		res.Order[n] = at[k]
+	}
+	return res, nil
+}
+
+// solve is Solve for items in search order; at gives the numbers by which
+// failures refer to them.
+func solve(items []Item, at []int, p project.Params, seed uint64, logf Logf) (*Result, error) {
+	name := func(i int) int { return at[i] + 1 }
 	if logf == nil {
 		logf = func(string, ...any) {}
 	}
@@ -252,13 +290,21 @@ func Solve(items []Item, p project.Params, seed uint64, logf Logf) (*Result, err
 		return nil, fail(0, "at radius %.1f mm the cutouts need %.0f%% of the circle; move or scale the drawing, or split segments",
 			demand.At, demand.Peak*100)
 	}
+	// room is the number whose size is reserved for item i. When the numbers
+	// are assigned afterwards, any item may receive the longest.
+	room := func(i int) int {
+		if p.NumbersInOrder {
+			return len(items)
+		}
+		return i + 1
+	}
 	art := p.Derived().ArtRadius
 	rimNeed := 0.0
 	for i, it := range items {
 		if r := it.Cutout.MaxRadius(); r > art+0.01 {
-			return nil, fail(i+1, "segment %d reaches radius %.1f mm, beyond the art radius %.1f mm", i+1, r, art)
+			return nil, fail(name(i), "segment %d reaches radius %.1f mm, beyond the art radius %.1f mm", name(i), r, art)
 		}
-		b := rimBoxes(i+1, len(it.Cutout.Polygons()), p).Rotate(-textRotation(p)).Bounds()
+		b := rimBoxes(room(i), len(it.Cutout.Polygons()), p).Rotate(-textRotation(p)).Bounds()
 		rimNeed += (b.Size().X + p.RimNumberGap) / p.Derived().DigitsOuter
 	}
 	if rimNeed > 2*math.Pi {
@@ -273,9 +319,9 @@ func Solve(items []Item, p project.Params, seed uint64, logf Logf) (*Result, err
 		limit <- struct{}{}
 		go func() {
 			defer func() { <-limit; wg.Done() }()
-			n := i + 1
+			n := name(i)
 			c := items[i].Cutout
-			rim := rimBoxes(n, len(c.Polygons()), p)
+			rim := rimBoxes(room(i), len(c.Polygons()), p)
 			d := itemData{
 				source: c,
 				cut:    s.g.raster(c, 0), web: s.g.raster(c, p.MinWeb),
@@ -288,7 +334,7 @@ func Solve(items []Item, p project.Params, seed uint64, logf Logf) (*Result, err
 			}
 			for _, part := range c.Polygons() {
 				var ms []labelMasks
-				for _, cand := range candidates(n, part, c, p) {
+				for _, cand := range candidates(room(i), part, c, p) {
 					ms = append(ms, labelMasks{
 						candidate: cand,
 						raw:       s.g.raster(cand.box, 0),
@@ -320,10 +366,11 @@ func Solve(items []Item, p project.Params, seed uint64, logf Logf) (*Result, err
 	logf("placing %d segments (%d candidate number positions), up to %d restarts", len(items), positions, p.Restarts)
 	s.prepare()
 	if i, j, locked, found := s.exclusion(); found {
+		a, b := min(name(i), name(j)), max(name(i), name(j))
 		if locked {
-			return nil, fail(j+1, "locked segments %d and %d collide; unlock one or change its angle", i+1, j+1)
+			return nil, fail(b, "locked segments %d and %d collide; unlock one or change its angle", a, b)
 		}
-		return nil, fail(j+1, "segments %d and %d cannot both fit at any angles; move or scale the drawing, or split one of them", i+1, j+1)
+		return nil, fail(b, "segments %d and %d cannot both fit at any angles; move or scale the drawing, or split one of them", a, b)
 	}
 	var finished, found atomic.Int64
 	stop := heartbeat(func() {
@@ -393,8 +440,8 @@ func Solve(items []Item, p project.Params, seed uint64, logf Logf) (*Result, err
 		if items[proof.failed].Angle != nil {
 			locked = " (it is locked; unlock it or change its angle)"
 		}
-		return nil, fail(proof.failed+1, "no arrangement of angles fits: segment %d cannot be placed with the others%s; move or scale the drawing, or split segments",
-			proof.failed+1, locked)
+		return nil, fail(name(proof.failed), "no arrangement of angles fits: segment %d cannot be placed with the others%s; move or scale the drawing, or split segments",
+			name(proof.failed), locked)
 	}
 	if solved == 0 {
 		// Report the segment that blocked the most complete attempts.
@@ -418,8 +465,8 @@ func Solve(items []Item, p project.Params, seed uint64, logf Logf) (*Result, err
 		if items[worst].Angle != nil {
 			locked = " (it is locked; unlock it or change its angle)"
 		}
-		return nil, fail(worst+1, "no layout found after %d attempts: segment %d would not fit%s; at most %d of %d segments were placed. Peak fill is %.0f%% at radius %.1f mm",
-			len(results), worst+1, locked, most, len(items), demand.Peak*100, demand.At)
+		return nil, fail(name(worst), "no layout found after %d attempts: segment %d would not fit%s; at most %d of %d segments were placed. Peak fill is %.0f%% at radius %.1f mm",
+			len(results), name(worst), locked, most, len(items), demand.Peak*100, demand.At)
 	}
 
 	stop()
@@ -458,6 +505,9 @@ func Solve(items []Item, p project.Params, seed uint64, logf Logf) (*Result, err
 			pl.Labels = append(pl.Labels, s.items[i].parts[k][c].at)
 		}
 		res.Placements[i] = pl
+	}
+	if p.NumbersInOrder {
+		res.number(items, len(items), p)
 	}
 	if len(items) > 1 {
 		res.Spread = 360

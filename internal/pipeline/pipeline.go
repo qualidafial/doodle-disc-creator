@@ -221,7 +221,8 @@ func (s *State) Layout() (*layout.Result, error) {
 	}
 
 	p := base.WithDigitHeight(height)
-	if problems := layout.Verify(items, res.Placements, p); len(problems) > 0 {
+	numbered, placements := res.InOrder(items)
+	if problems := layout.Verify(numbered, placements, p); len(problems) > 0 {
 		return nil, fmt.Errorf("layout failed verification: %s", problems[0].Message)
 	}
 	s.Project.DigitHeight = height
@@ -229,6 +230,14 @@ func (s *State) Layout() (*layout.Result, error) {
 		a := res.Placements[i].Angle
 		s.Project.Segments[i].Angle = &a
 		s.Project.Segments[i].Labels = res.Placements[i].Labels
+	}
+	if res.Order != nil {
+		// The list of segments is the numbering, so it takes the new order.
+		ordered := make([]project.Segment, len(res.Order))
+		for k, i := range res.Order {
+			ordered[k] = s.Project.Segments[i]
+		}
+		s.Project.Segments = ordered
 	}
 	s.derive()
 	s.logf("laid out with %g mm digits: closest rotations %.1f° apart, least number clearance %.1f mm",

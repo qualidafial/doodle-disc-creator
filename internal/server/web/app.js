@@ -338,12 +338,15 @@ function renderSegments() {
     const lock = html('input', { type: 'checkbox', checked: !!s.locked, disabled: s.angle === undefined, title: 'Lock rotation' });
     lock.onchange = () => edit((p) => { p.segments[i].locked = lock.checked; }, { keepLayout: true });
     const move = (delta) => reorder(i, i + delta);
-    const up = html('button', { textContent: '↑', disabled: i === 0, title: 'Earlier number', onclick: () => move(-1) });
-    const down = html('button', { textContent: '↓', disabled: i === segments.length - 1, title: 'Later number', onclick: () => move(1) });
+    // Layout overwrites the order when it numbers around the disc.
+    const fixed = view.project.params.numbersInOrder;
+    const why = 'Lay out numbers segments around the disc. To order them yourself, turn that off under Settings → Disc.';
+    const up = html('button', { textContent: '↑', disabled: fixed || i === 0, title: fixed ? why : 'Earlier number', onclick: () => move(-1) });
+    const down = html('button', { textContent: '↓', disabled: fixed || i === segments.length - 1, title: fixed ? why : 'Later number', onclick: () => move(1) });
     const swatch = html('span', { className: 'swatch' });
     swatch.style.background = color(i);
     const picked = view.pieces.some((pc, k) => pc.segment === i && selected.has(k));
-    const li = html('li', { draggable: true, className: picked ? 'selected' : '' },
+    const li = html('li', { draggable: !fixed, className: picked ? 'selected' : '' },
       swatch, html('span', { className: 'num', textContent: i + 1 }), angle, lock, up, down);
     li.onclick = (e) => {
       if (e.target.closest('input,button')) return;
@@ -759,21 +762,8 @@ function regroup(merge) {
   });
 }
 
-async function renumber() {
-  const project = clone(view.project);
-  project.segments.sort((a, b) => a.angle - b.angle);
-  const locks = project.segments.map((s) => !!s.locked);
-  // Hold every rotation and only reposition the numbers.
-  for (const s of project.segments) { s.locked = true; delete s.labels; }
-  if (await run('/api/layout', project)) {
-    view.project.segments.forEach((s, i) => { s.locked = locks[i]; });
-    render();
-  }
-}
-
 $('merge').onclick = () => regroup(true);
 $('separate').onclick = () => regroup(false);
-$('renumber').onclick = renumber;
 $('suggest').onclick = () => {
   if (confirm('Replace all cuts and numbering with a new suggestion?')) {
     selected.clear();

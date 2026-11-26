@@ -83,7 +83,8 @@ func TestLayoutBenchmark(t *testing.T) {
 					why = "\n\t" + err.Error()
 					continue
 				}
-				if problems := layout.Verify(items, res.Placements, params); len(problems) > 0 {
+				numbered, placements := res.InOrder(items)
+				if problems := layout.Verify(numbered, placements, params); len(problems) > 0 {
 					t.Errorf("%s at %.2f, seed %d: %s", d.name, fraction, seed+1, problems[0].Message)
 				}
 				good += took

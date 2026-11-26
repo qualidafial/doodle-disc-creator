@@ -22,6 +22,9 @@ type Params struct {
 	// DirectionArrows adds, beside each rim number, an arrow pointing at its
 	// cutout number.
 	DirectionArrows bool `json:"directionArrows" group:"Disc" label:"Direction arrows beside rim numbers" default:"false"`
+	// NumbersInOrder makes layout renumber the segments so that the numbers run
+	// clockwise around the disc.
+	NumbersInOrder bool `json:"numbersInOrder" group:"Disc" label:"Number segments in order around the disc" default:"true"`
 
 	Nozzle      float64 `json:"nozzle" group:"Printer" label:"Nozzle width" unit:"mm" default:"0.4" min:"0.1" max:"2"`
 	LayerHeight float64 `json:"layerHeight" group:"Printer" label:"Layer height" unit:"mm" default:"0.2" min:"0.04" max:"1"`

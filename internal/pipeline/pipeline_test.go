@@ -1,7 +1,6 @@
 package pipeline
 
 import (
-	"cmp"
 	"errors"
 	"math"
 	"os"
@@ -108,12 +107,11 @@ func TestEndToEnd(t *testing.T) {
 				t.Fatalf("layout not verified: %+v", s.Issues)
 			}
 
-			first := res.Placements
-			again, err := s.Layout()
-			if err != nil {
+			first := slices.Clone(s.Project.Segments)
+			if _, err := s.Layout(); err != nil {
 				t.Fatal(err)
 			}
-			if !reflect.DeepEqual(first, again.Placements) {
+			if !reflect.DeepEqual(first, s.Project.Segments) {
 				t.Error("same seed gave a different layout")
 			}
 
@@ -197,10 +195,16 @@ func TestLockedAngle(t *testing.T) {
 	}
 	a := 90.0
 	s.Project.Segments[0].Angle, s.Project.Segments[0].Locked = &a, true
+	anchors := s.Project.Segments[0].Anchors
 	if _, err := s.Layout(); err != nil {
 		t.Fatal(err)
 	}
-	if got := *s.Project.Segments[0].Angle; math.Abs(got-90) > 0.5 {
+	// The segment may have been renumbered; the lock goes with it.
+	i := slices.IndexFunc(s.Project.Segments, func(sg project.Segment) bool { return sg.Locked })
+	if i < 0 || !reflect.DeepEqual(s.Project.Segments[i].Anchors, anchors) {
+		t.Fatalf("lock moved to segment %d", i+1)
+	}
+	if got := *s.Project.Segments[i].Angle; math.Abs(got-90) > 0.5 {
 		t.Errorf("locked angle moved to %v", got)
 	}
 }
@@ -323,11 +327,9 @@ func TestShrinkHeights(t *testing.T) {
 	}
 }
 
-// Renumbering around the rim holds every rotation and moves only numbers. With
-// the numbering unchanged that must succeed, as a solution is known to exist.
-// Renumbering can leave a wider number without a position, which has to be
-// reported as such rather than as a search that gave up.
-func TestRenumberWithAllRotationsHeld(t *testing.T) {
+// By default the numbers run in order around the disc. Laying out again with
+// every rotation locked must then succeed and keep both.
+func TestNumbersRunAroundTheDisc(t *testing.T) {
 	for _, file := range []string{"face.svg", "shapes.svg"} {
 		for seed := range uint64(3) {
 			s, err := New(load(t, file), project.Defaults())
@@ -338,29 +340,54 @@ func TestRenumberWithAllRotationsHeld(t *testing.T) {
 				t.Fatal(err)
 			}
 			s.Project.Seed = seed + 1
-			if _, err := s.Layout(); err != nil {
-				t.Fatal(err)
-			}
-			hold := func() {
-				for i := range s.Project.Segments {
-					s.Project.Segments[i].Locked, s.Project.Segments[i].Labels = true, nil
+			layOut := func() (angles []float64) {
+				if _, err := s.Layout(); err != nil {
+					t.Fatalf("%s seed %d: %v", file, seed+1, err)
 				}
-				s.derive()
-			}
-			hold()
-			if _, err := s.Layout(); err != nil {
-				t.Errorf("%s seed %d, same numbers: %v", file, seed+1, err)
-				continue
-			}
-			segs := s.Project.Segments
-			slices.SortStableFunc(segs, func(a, b project.Segment) int { return cmp.Compare(*a.Angle, *b.Angle) })
-			hold()
-			if _, err := s.Layout(); err != nil {
-				if !strings.Contains(err.Error(), "no arrangement of angles fits") {
-					t.Errorf("%s seed %d, renumbered: %v", file, seed+1, err)
+				if !s.Laid {
+					t.Fatalf("%s seed %d: %+v", file, seed+1, s.Issues)
 				}
-				t.Logf("%s seed %d: %v", file, seed+1, err)
+				for _, sg := range s.Project.Segments {
+					angles = append(angles, *sg.Angle)
+				}
+				if !slices.IsSorted(angles) {
+					t.Errorf("%s seed %d: numbers are out of order: %v", file, seed+1, angles)
+				}
+				return angles
 			}
+			first := layOut()
+			for i := range s.Project.Segments {
+				s.Project.Segments[i].Locked, s.Project.Segments[i].Labels = true, nil
+			}
+			s.derive()
+			if held := layOut(); !slices.Equal(first, held) {
+				t.Errorf("%s seed %d: locked rotations changed: %v, then %v", file, seed+1, first, held)
+			}
+		}
+	}
+}
+
+// With ordering off, the segment list keeps the order the user gave it.
+func TestNumbersKeepListOrder(t *testing.T) {
+	p := project.Defaults()
+	p.NumbersInOrder = false
+	s, err := New(load(t, "face.svg"), p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.AutoFit(); err != nil {
+		t.Fatal(err)
+	}
+	var before [][]project.Anchor
+	for _, sg := range s.Project.Segments {
+		before = append(before, sg.Anchors)
+	}
+	if _, err := s.Layout(); err != nil {
+		t.Fatal(err)
+	}
+	for i, sg := range s.Project.Segments {
+		if !reflect.DeepEqual(sg.Anchors, before[i]) {
+			t.Fatalf("segment %d moved in the list", i+1)
 		}
 	}
 }

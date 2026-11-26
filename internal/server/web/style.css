@@ -64,6 +64,7 @@ svg * { vector-effect: non-scaling-stroke; }
 #demand line { stroke: var(--muted); stroke-dasharray: 3 3; }
 #segments { list-style: none; margin: 0; padding: 0; }
 #segments li { display: flex; align-items: center; gap: 5px; padding: 3px; border: 1px solid transparent; border-radius: 4px; cursor: grab; }
+#segments li[draggable=false] { cursor: pointer; }
 #segments li.selected { border-color: var(--accent); }
 #segments .swatch { width: 14px; height: 14px; border-radius: 3px; flex: none; }
 #segments .num { width: 2em; font-weight: 600; }

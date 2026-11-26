@@ -33,10 +33,10 @@ The server has no authentication and binds to loopback by default.
    - *Cut* mode: click a line to cut it, drag across a filled shape to cut it, click a cut to remove it. Drag a cut point to slide it along its line, or either end of a cut across a filled shape to re-aim it. This mode shows the artwork as imported, at its own stroke widths; the other modes show the cutouts. Scroll to zoom in for precise cuts (up to 20×), middle-drag or Shift-drag to pan, and scroll all the way out to reset.
    - *Select* mode: pick pieces, then **Merge selected** (one number) or **Separate**.
    - *Move* mode: drag to move the drawing, scroll to resize.
-   - Reorder the number list to change drawing order.
+   - To choose the drawing order yourself, turn off **Number segments in order around the disc** (Settings → Disc) and reorder the number list.
    - To split entirely by hand, press **Clear splits**: every shape returns to one uncut piece with its own number. Closed loops show an error until they have at least two cuts.
 3. **Auto-fit** searches downward from the size that fills the art area for a size and position that can be laid out. It replaces your position and usually moves the drawing off centre; see [Why drawings move off centre](#why-drawings-move-off-centre).
-4. **Lay out** keeps your position and chooses rotations and number placements. **Reroll** tries another arrangement. Type an angle to lock a segment there.
+4. **Lay out** keeps your position and chooses rotations and number placements. By default it then numbers the segments so that the numbers run clockwise around the rim, which reorders the list; a locked angle stays with its segment. **Reroll** tries another arrangement. Type an angle to lock a segment there.
 5. **Check** the disc view: step through the numbers and watch the drawing build up. **Remove disc** shows the result. With **Source art** on, the imported drawing is dark inside the pale cutouts, showing how much of each cutout is room for the pencil; turn it off to see the fully filled cutouts.
 6. **Export STL.** **Save project** keeps everything in one JSON file. Files are named after the imported drawing: `cat.svg` gives `cat-doodle-disc.stl`, `cat-doodle-disc.svg` and the project `cat.json`.
 
@@ -85,6 +85,7 @@ All are editable in the settings panel and stored in the project file. The main 
 | Disc diameter / base thickness | 120 / 1.0 mm | Radial layout follows the diameter |
 | Rim numbers: distance inside disc edge | 3 mm | Increase if the frame overlaps the numbers. The tick always ends at the edge |
 | Direction arrows / arrow length | off / 4 mm | Arrows sit within the rim number band |
+| Number segments in order around the disc | on | With 10 or more segments, every number gets the room of a two-digit one |
 | Frame marker angle | 90° (12 o'clock) | Counter-clockwise from 3 o'clock; numbers rotate to match |
 | Nozzle / layer height | 0.4 / 0.2 mm | Heights must be whole layers |
 | Pen allowance / print compensation | 1.5 / 0.1 mm | PETG preset uses 0.15 mm compensation |
@@ -159,7 +160,9 @@ flowchart LR
 3. **Escalate.** The first 32 seeded restarts are quick. Each later batch of 32 may try twice as many angles and back up twice as often, up to 16 times the quick limits. Segments that blocked earlier batches are placed sooner. After two batches the first solution is accepted. A search that has examined every possibility stops there and reports that nothing fits.
 4. **Choose.** Among the successful restarts with the best rotation spread, the one with the clearest numbering wins. Exact polygon distances verify the result.
 
-The same project and seed give the same layout.
+5. **Number.** When numbers run around the disc, which segment gets which number is only known now. The search therefore reserves room for the longest number beside every cutout and at every rim position, so any numbering fits; the numbers are then assigned by rotation, and shorter ones slide within their room toward their cutouts.
+
+The same project and seed give the same layout. With ordered numbers, the current numbering has no effect on it.
 
 **Mesh.** Raised shapes never overlap cutouts, so the solid is assembled directly from 2D polygons without 3D boolean operations, and is checked to be closed before export.
 

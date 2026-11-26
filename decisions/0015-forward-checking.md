@@ -21,3 +21,11 @@ Supersedes the search part of [0006](0006-layout-search.md). The raster, the cho
 | Mean number clearance | 4.44 mm | 4.06 mm |
 
 Ten times the restarts solved no additional benchmark case.
+
+On the 120 mm disc (0016) the gap is wider; auto-fit is over the 23 runs the greedy search finished before the benchmark's 60 minute limit:
+
+| | Greedy | Forward checking |
+|---|---|---|
+| Fixed-position runs solved | 184/290 | 240/290 |
+| Mean time solved / failed | 4.0 / 21.6 s | 1.2 / 0.7 s |
+| Auto-fit mean size / time | 0.742 / 22.5 s | 0.819 / 2.9 s |

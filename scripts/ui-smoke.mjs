@@ -280,11 +280,12 @@ async function main() {
   expect(await count('.param.invalid') === 0, 'invalid mark was not cleared');
 
   await click('layout');
-  await click('renumber');
-  const renumbered = await text('status');
+  // Layout numbers the segments around the disc, so the list cannot be reordered.
+  const numbered = await text('status');
+  expect(await count('#segments li[draggable=true]') === 0 && await count('#segments button:enabled') === 0, 'the list can still be reordered');
   const angles = await evaluate("[...document.querySelectorAll('#segments input[type=number]')].map((i) => +i.value)");
-  expect(angles.every((a, i) => i === 0 || a >= angles[i - 1]), `not numbered around the rim: ${angles}; status: ${renumbered}`);
-  await shoot('6-renumbered');
+  expect(angles.every((a, i) => i === 0 || a >= angles[i - 1]), `not numbered around the rim: ${angles}; status: ${numbered}`);
+  await shoot('6-numbered');
 
   // Clearing leaves one number per shape; closed loops then need manual cuts.
   await click('clearSplits');
