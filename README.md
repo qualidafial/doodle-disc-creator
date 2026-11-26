@@ -30,7 +30,7 @@ The server has no authentication and binds to loopback by default.
 
 1. **Import SVG.** The drawing is centred, scaled to the art area and split automatically.
 2. **Edit the split** in the drawing view.
-   - *Cut* mode: click a line to cut it, drag across a filled shape to cut it, click a cut to remove it. Drag a cut point to slide it along its line, or either end of a cut across a filled shape to re-aim it. This mode shows the artwork as imported, at its own stroke widths; the other modes show the cutouts. Scroll to zoom in for precise cuts (up to 20×), middle-drag or Shift-drag to pan, and scroll all the way out to reset.
+   - *Cut* mode: click a line to cut it, or drag across lines and filled shapes to cut everything crossed; click a cut to remove it. A closed line needs two cuts to come apart. Drag a cut point to slide it along its line, or either end of a cut across a filled shape to re-aim it. This mode shows the artwork as imported, at its own stroke widths; the other modes show the cutouts. Scroll to zoom in for precise cuts (up to 20×), middle-drag or Shift-drag to pan, and scroll all the way out to reset.
    - *Select* mode: pick pieces, then **Merge selected** (one number) or **Separate**.
    - To simplify busy art, select pieces and press **Suppress** (or Delete). They stay in the project, shown dashed, but get no cutout or number. **Restore** brings selected ones back. To drop only part of a line or shape, cut it first. Suppressed parts survive **Suggest split**; **Clear splits** keeps whole suppressed shapes and restores partial ones. **Auto-fit** sizes only what remains.
    - *Move* mode: drag to move the drawing, scroll to resize.

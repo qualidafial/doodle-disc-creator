@@ -237,6 +237,21 @@ async function main() {
   await click('undo');
   await click('undo');
 
+  // Dragging across a stroke cuts it where crossed.
+  const crossing = await evaluate(`(() => {
+    const path = document.querySelector('#drawing .piece.line');
+    const l = path.getTotalLength(), m = path.getScreenCTM();
+    const at = (f) => path.getPointAtLength(l * f).matrixTransform(m);
+    const a = at(0.29), b = at(0.31), p = at(0.3);
+    const k = 20 / Math.hypot(b.x - a.x, b.y - a.y);
+    const off = { x: -(b.y - a.y) * k, y: (b.x - a.x) * k };
+    return [{ x: p.x + off.x, y: p.y + off.y }, { x: p.x - off.x, y: p.y - off.y }];
+  })()`);
+  await dragTo(...crossing);
+  expect(await count('#drawing .cutmark') === cutMarks + 1 && await count('#drawing .piece') === pieces + 1, 'dragging across a stroke did not cut it');
+  expect(await count('#drawing .handle') === 0, 'cutting a stroke left a cut line');
+  await click('undo');
+
   // A line cut across a filled shape has a handle at each end.
   const eye = await middleOf('#drawing .piece.area');
   await dragTo({ x: eye.left - 15, y: eye.y }, { x: eye.right + 15, y: eye.y });

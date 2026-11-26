@@ -297,8 +297,9 @@ function renderDrawing() {
   svg.classList.toggle('move', mode() === 'move');
   $('modeHelp').textContent = {
     select: 'Click pieces to select them, then merge, separate or suppress them. Delete suppresses.',
-    cut: 'Click a line to cut it. Drag across a filled shape to cut it. Drag a cut point or the end of a '
-      + 'cut line to move it; click a cut point or line to remove it. Scroll to zoom; middle-drag or Shift-drag to pan.',
+    cut: 'Click a line to cut it, or drag across lines and filled shapes to cut all that you cross. Drag a cut '
+      + 'point or the end of a cut line to move it; click a cut point or line to remove it. Scroll to zoom; '
+      + 'middle-drag or Shift-drag to pan.',
     move: 'Drag to move the drawing. Scroll to resize it.',
   }[mode()];
 }
@@ -565,6 +566,31 @@ function crosses(element, a, b) {
 const crossed = (a, b) =>
   view.elements.flatMap((element, i) => (element.kind === 'fill' && crosses(element, a, b) ? [i] : []));
 
+// strokesCrossed lists the places where line ab crosses stroke elements.
+function strokesCrossed(a, b) {
+  const cross = (p, q) => p.x * q.y - p.y * q.x;
+  const minus = (p, q) => ({ x: p.x - q.x, y: p.y - q.y });
+  const line = minus(b, a);
+  return view.elements.flatMap((element, index) => {
+    if (element.kind !== 'stroke') return [];
+    const pts = element.closed ? [...element.path, element.path[0]] : element.path;
+    const found = [];
+    let length = 0;
+    for (let i = 1; i < pts.length; i++) {
+      const edge = minus(pts[i], pts[i - 1]);
+      const turn = cross(edge, line);
+      if (turn) {
+        // The fractions along the edge and along ab where the two meet.
+        const u = cross(minus(a, pts[i - 1]), line) / turn;
+        const v = cross(minus(a, pts[i - 1]), edge) / turn;
+        if (u >= 0 && u < 1 && v >= 0 && v <= 1) found.push(length + u * Math.hypot(edge.x, edge.y));
+      }
+      length += Math.hypot(edge.x, edge.y);
+    }
+    return found.map((at) => ({ element: index, t: at / length }));
+  });
+}
+
 // A line drawn across several shapes is stored once per shape, with equal ends.
 const sameLine = (c, d) => c.a.x === d.a.x && c.a.y === d.a.y && c.b.x === d.b.x && c.b.y === d.b.y;
 
@@ -739,13 +765,15 @@ $('drawing').addEventListener('pointerup', (e) => {
     const hit = nearest(at);
     // The reach shrinks with zoom, but always covers the width of the line.
     const width = Math.max(0, ...view.pieces.filter((pc) => pc.element === hit?.element).map((pc) => pc.width ?? 0));
-    if (!hit || hit.d > Math.max(3 / zoom.k, width / 2)) return say('Click closer to a line, or drag across a filled shape.');
+    if (!hit || hit.d > Math.max(3 / zoom.k, width / 2)) return say('Click closer to a line, or drag across one.');
     return edit((p) => { (p.strokeCuts ??= []).push({ element: hit.element, t: hit.t }); });
   }
-  const cut = crossed(start, at);
-  if (!cut.length) return say('That line does not cross a filled shape.');
+  const fills = crossed(start, at), strokes = strokesCrossed(start, at);
+  if (!fills.length && !strokes.length) return say('That line does not cross anything.');
   return edit((p) => {
-    for (const element of cut) {
+    // Lines are cut where crossed; filled shapes keep the whole cut line.
+    (p.strokeCuts ??= []).push(...strokes);
+    for (const element of fills) {
       (p.fillCuts ??= []).push({ element, a: toSource(p.transform, start), b: toSource(p.transform, at) });
     }
   });
