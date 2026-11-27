@@ -9,9 +9,15 @@ go build ./cmd/doodledisc && ./doodledisc serve
 go test ./...                    # a few minutes; pipeline tests run real layouts
 go vet ./... && gofmt -l .
 scripts/ui-smoke.mjs [shot-dir]  # run after changing internal/server or web/
-scripts/screenshots.mjs          # regenerate the README images (docs/images) after visible UI changes
+scripts/screenshots.mjs          # regenerate the README images; see Screenshots
 LAYOUT_BENCH=1 go test -run LayoutBenchmark -timeout 60m -v ./internal/pipeline  # before and after search changes
 ```
+
+## Screenshots
+
+The images in `docs/images` must stay current. Any code change that modifies the appearance of the web app or the way it generates discs (UI, styling, disc preview, default parameters, SVG import, splitting, layout, lettering and the like) must run `scripts/screenshots.mjs` and commit the changed images with it. Check the new images by looking at them.
+
+The script is repeatable on one machine: if the pictures did not change, `git status` stays clean. A different Chromium, ImageMagick or system font can change the bytes without any change to the app.
 
 ## Layout
 

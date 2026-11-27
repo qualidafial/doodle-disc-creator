@@ -11,8 +11,17 @@ import { fileURLToPath } from 'node:url';
 export const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const children = [];
 
+// Pictures of the page must not vary with the user's locale, or from run to run
+// with how the browser happens to schedule its drawing.
+const locale = { LANG: 'C.UTF-8', LC_ALL: 'C.UTF-8', LANGUAGE: 'en_US', TZ: 'UTC' };
+const repeatable = [
+  '--lang=en-US', '--force-color-profile=srgb', '--font-render-hinting=none', '--disable-lcd-antialiasing',
+  '--disable-partial-raster', '--num-raster-threads=1', '--disable-threaded-animation',
+  '--run-all-compositor-stages-before-draw',
+];
+
 function start(command, args, pattern) {
-  const child = spawn(command, args, { stdio: ['ignore', 'pipe', 'pipe'] });
+  const child = spawn(command, args, { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, ...locale } });
   children.push(child);
   return new Promise((resolve, reject) => {
     let log = '';
@@ -66,7 +75,7 @@ async function open(work, { width, height, shots }) {
   const url = await start(binary, ['serve', '-addr', '127.0.0.1:0'], /listening on (http:\S+)/);
   const browser = process.env.CHROMIUM ?? 'chromium';
   const devtools = await start(browser, [
-    '--headless=new', '--remote-debugging-port=0', '--no-first-run', '--disable-gpu',
+    '--headless=new', '--remote-debugging-port=0', '--no-first-run', '--disable-gpu', ...repeatable,
     `--window-size=${width},${height}`, `--user-data-dir=${join(work, 'profile')}`, 'about:blank',
   ], /DevTools listening on (ws:\S+)/);
 

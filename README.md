@@ -2,7 +2,7 @@
 
 Generates 3D-printable doodle discs from vector art.
 
-> **Disclaimer:** this app is 100% vibe coded. It is a casual personal project: issues and contributions might not be accepted or even looked at. Nothing it exports has been verified by a physical print yet. [MIT licensed](#license).
+> **Disclaimer:** this app is 100% vibe coded. It is a casual personal project: issues and contributions might not be accepted or even looked at. [MIT licensed](#license).
 
 A doodle disc is a template disc (120 mm by default) that sits centred over a sheet of paper in a frame. The person drawing turns the disc until a number at the rim is upright at the frame's marker, finds the cutouts carrying the same number, fills them in, and moves on. When the disc is lifted the finished picture appears.
 
@@ -200,7 +200,6 @@ LAYOUT_BENCH=1 go test -run LayoutBenchmark -timeout 60m -v ./internal/pipeline 
 
 ## Limitations
 
-- Defaults have not been validated by a physical print.
 - No frame model; set the rim number distance and marker angle to match yours.
 - STL only, no 3MF or per-colour bodies.
 - Tongue warnings consider only tongues narrower than the min neck and wrapped by one connected cutout. Review the disc view.

@@ -14,7 +14,8 @@ const out = process.argv[2] ?? join(root, 'docs', 'images');
 
 async function main({ cdp, work, evaluate, until, idle, count, click, expect, capture, importSvg }) {
   mkdirSync(out, { recursive: true });
-  const pause = () => new Promise((r) => setTimeout(r, 600)); // outlasts the disc's turn
+  // painted waits until the page has drawn what was last changed.
+  const painted = () => evaluate('new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))');
   // write saves the images side by side as one palette PNG, which keeps flat UI
   // captures small.
   const write = (name, images) => {
@@ -23,7 +24,9 @@ async function main({ cdp, work, evaluate, until, idle, count, click, expect, ca
       writeFileSync(file, image);
       return file;
     });
-    execFileSync('convert', [...files, '+append', '-strip', '-colors', '256', `png8:${join(out, name)}.png`]);
+    // No timestamps, so that unchanged pictures give unchanged files.
+    execFileSync('convert', [...files, '+append', '-strip', '-colors', '256',
+      '-define', 'png:exclude-chunk=date,time', `png8:${join(out, name)}.png`]);
   };
   const box = (selector) => evaluate(`(({ x, y, width, height }) => ({ x, y, width, height }))
     (document.querySelector('${selector}').getBoundingClientRect())`);
@@ -31,6 +34,10 @@ async function main({ cdp, work, evaluate, until, idle, count, click, expect, ca
 
   // The pictures do not depend on the desktop's colour scheme.
   await cdp.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] });
+  // The disc turns to each step in an animation, and one interrupted by the next
+  // click ends at a slightly different angle. A start time long past makes each
+  // turn finish in its first frame.
+  await evaluate('performance.now = () => -1e9');
   await importSvg('sailboat.svg');
   await click('autofit');
   await click('layout');
@@ -40,21 +47,25 @@ async function main({ cdp, work, evaluate, until, idle, count, click, expect, ca
 
   // The whole window, part way through drawing.
   const step = async (n) => {
-    while (!(await evaluate(`document.getElementById('step').textContent.startsWith('${n} of')`))) await click('next');
-    await pause();
+    while (!(await evaluate(`document.getElementById('step').textContent.startsWith('${n} of')`))) {
+      await click('next');
+      await painted();
+    }
   };
   await step(Math.ceil(numbers / 2));
   write('app', [await capture()]);
 
   // The disc alone at three steps, then lifted off the finished picture.
-  const disc = async () => capture(await box('#disc'));
+  const disc = async () => {
+    await painted();
+    return capture(await box('#disc'));
+  };
   const frames = [];
   for (const n of [1, Math.ceil(numbers / 2), numbers]) {
     await step(n);
     frames.push(await disc());
   }
   await evaluate("document.getElementById('hideDisc').click()");
-  await pause();
   frames.push(await disc());
   write('steps', frames);
   await evaluate("document.getElementById('hideDisc').click()");
@@ -62,6 +73,7 @@ async function main({ cdp, work, evaluate, until, idle, count, click, expect, ca
   // Editing the split: cut points on the artwork as imported.
   await mode('cut');
   await until('cut mode', `${idle} && document.querySelectorAll('#drawing .cutmark').length > 0`);
+  await painted();
   const left = await box('#left');
   const pane = await box('#drawingPane');
   const help = await box('#modeHelp');
