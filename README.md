@@ -200,6 +200,7 @@ LAYOUT_BENCH=1 go test -run LayoutBenchmark -timeout 60m -v ./internal/pipeline 
 
 ## Limitations
 
+- Defaults are still being tuned against test prints; print the test coupon to calibrate for your printer, filament and pencil.
 - No frame model; set the rim number distance and marker angle to match yours.
 - STL only, no 3MF or per-colour bodies.
 - Tongue warnings consider only tongues narrower than the min neck and wrapped by one connected cutout. Review the disc view.
