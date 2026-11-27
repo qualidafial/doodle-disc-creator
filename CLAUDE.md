@@ -31,7 +31,9 @@ Dependencies: `github.com/ctessum/go.clipper`, `github.com/rclancey/go-earcut`. 
 - Disc geometry = paper geometry rotated by `-angle`. Cutouts, numbers and rim marks all follow this.
 - Dimensions, printer settings and user-facing tuning go in `project.Params`. Its struct tags drive defaults, validation ranges and the settings UI, so a new field needs no UI code. Search heuristics may stay as package constants.
 - Use `Project.Effective()` for anything drawn from a stored layout: digits may have been auto-shrunk.
-- Layout is deterministic for a given project and seed. Parallel restarts run in fixed batches.
+- Layout is deterministic for a given project and seed. Parallel restarts run in fixed batches, including those of `layout.Compromise`.
+- A stored layout may be invalid (`State.Placed` without `State.Laid`), with overlapping cutouts: show it, never export it.
+- Failure messages pass segment numbers as `segNo`, so they can follow the renumbering of a failed layout.
 - The raster in `layout/bitmap.go` must stay conservative; `layout.Verify` checks exact distances independently.
 - Raised features are one uniform stroke, a whole number of nozzle widths, with rounded ends.
 - Meshes must pass `mesh.CheckClosed`. Do not move vertices between building walls and faces.

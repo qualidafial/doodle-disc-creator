@@ -85,8 +85,9 @@ type candidate struct {
 }
 
 // candidates rings one cutout polygon with positions for number n that keep
-// clear of the whole segment.
-func candidates(n int, part geom.Polygon, whole geom.Region, p project.Params) []candidate {
+// clear of the whole segment. With loose set, it keeps every position, valid or
+// not, for use where there is no valid one.
+func candidates(n int, part geom.Polygon, whole geom.Region, p project.Params, loose bool) []candidate {
 	s := font.StyleFor(p, p.CutoutDigitHeight)
 	w, h := s.Size(n)
 	box := s.Box(n)
@@ -122,15 +123,15 @@ func candidates(n int, part geom.Polygon, whole geom.Region, p project.Params) [
 				ext := math.Abs(local.X)*w/2 + math.Abs(local.Y)*h/2
 				for _, d := range dists {
 					at := q.Add(normal.Mul(d + ext))
-					if at.Len()+math.Min(w, h)/2 > art {
+					if !loose && at.Len()+math.Min(w, h)/2 > art {
 						continue
 					}
 					lb := place(box, at, p)
-					if lb.MaxRadius() > art {
+					if !loose && lb.MaxRadius() > art {
 						continue
 					}
 					dist := geom.Distance(lb, own)
-					if dist < p.NumberGap || dist > p.NumberMaxDist || geom.Distance(lb, whole) < p.NumberGap {
+					if !loose && (dist < p.NumberGap || dist > p.NumberMaxDist || geom.Distance(lb, whole) < p.NumberGap) {
 						continue
 					}
 					out = append(out, candidate{at, lb, dist})
@@ -139,13 +140,17 @@ func candidates(n int, part geom.Polygon, whole geom.Region, p project.Params) [
 			carry -= l
 		}
 	}
-	if len(out) > maxCandidates {
-		// Keep an even spread around the outline.
-		kept := make([]candidate, maxCandidates)
-		for i := range kept {
-			kept[i] = out[i*len(out)/maxCandidates]
-		}
-		out = kept
+	return spread(out, maxCandidates)
+}
+
+// spread keeps at most n candidates, evenly spread around the outline.
+func spread(all []candidate, n int) []candidate {
+	if len(all) <= n {
+		return all
 	}
-	return out
+	kept := make([]candidate, n)
+	for i := range kept {
+		kept[i] = all[i*len(all)/n]
+	}
+	return kept
 }

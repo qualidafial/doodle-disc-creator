@@ -47,15 +47,15 @@ async function post(path, body) {
   return res;
 }
 
-// run sends one request at a time and applies the returned view.
+// run sends one request at a time and applies the returned view, reporting
+// whether there was one.
 async function run(path, body, { remember = true, message = '' } = {}) {
   if (busy) return false;
   busy = true;
   $('busy').hidden = false;
   markInvalid([]);
   const before = view && clone(view.project);
-  try {
-    const next = await (await post(path, body)).json();
+  const adopt = (next) => {
     if (remember && before) {
       history.push(before);
       if (history.length > 50) history.shift();
@@ -63,15 +63,20 @@ async function run(path, body, { remember = true, message = '' } = {}) {
     view = next;
     selected = new Set([...selected].filter((k) => k < view.pieces.length));
     step = Math.min(step, Math.max(0, view.segments.length - 1));
+  };
+  try {
+    adopt(await (await post(path, body)).json());
     render();
     say(message || summary());
     return true;
   } catch (err) {
-    say(err.message, true);
+    // A failed layout still comes with the best placement found.
+    if (err.view) adopt(err.view);
+    say(err.view ? `${err.message} · Showing the closest placement found; export is blocked.` : err.message, true);
     markInvalid(err.fields ?? []);
     if (err.failure) drawDemand(err.failure.demand);
-    render(false);
-    return false;
+    render(Boolean(err.view) && !err.failure);
+    return Boolean(err.view);
   } finally {
     busy = false;
     $('busy').hidden = true;
@@ -91,6 +96,8 @@ function summary() {
       parts.push(`closest rotations ${view.result.spread.toFixed(1)}° apart`);
       parts.push(`least number clearance ${view.result.clarity.toFixed(1)} mm`);
     }
+  } else if (view.placed) {
+    parts.push('layout has conflicts, shown in red');
   }
   if (view.importWarnings?.length) parts.push('import: ' + view.importWarnings.join('; '));
   return parts.join(' · ');
@@ -113,6 +120,29 @@ function edit(change, { keepLayout = false } = {}) {
   if (!keepLayout) clearLayout(project);
   return run('/api/view', project);
 }
+
+// turn locks a segment of a layout at a new rotation. The rest of the layout is
+// kept and the numbers placed again, so that conflicts show, or clear, at once.
+async function turn(index, degrees) {
+  const project = clone(view.project);
+  const segment = project.segments[index];
+  Object.assign(segment, { angle: degrees, locked: true });
+  if (!(await run('/api/adjust', project))) return;
+  // Numbers in order around the disc may have moved the segment in the list.
+  const now = view.project.segments.findIndex((s) => key(s.anchors) === key(segment.anchors));
+  if (now < 0) return;
+  step = now;
+  if (now !== index) {
+    selected = new Set(view.pieces.flatMap((pc, k) => (pc.segment === now ? [k] : [])));
+  }
+  render();
+  if (now !== index) say(`Segment ${index + 1} is now number ${now + 1}, to keep the numbers in order · ${summary()}`);
+}
+
+// conflicts lists the problems of the layout on show.
+const conflicts = () => view.issues.filter((i) => i.level === 'error' && i.code.startsWith('layout-'));
+// conflicting is the segments, counted from 0, that those problems involve.
+const conflicting = () => new Set(conflicts().flatMap((i) => [i.segment, i.other]).filter(Boolean).map((n) => n - 1));
 
 async function download(path, body, name) {
   try {
@@ -142,7 +172,10 @@ function saveBlob(blob, name) {
 
 function enable() {
   for (const b of document.querySelectorAll('[data-needs]')) {
-    b.disabled = !view || (b.dataset.needs === 'layout' && !view.laid);
+    const { needs } = b.dataset;
+    // Exports need a valid layout of segments without errors.
+    b.disabled = !view || (needs === 'placed' && !view.placed)
+      || (needs === 'layout' && (!view.laid || view.issues.some((i) => i.level === 'error')));
   }
   $('undo').disabled = history.length === 0;
 }
@@ -338,16 +371,21 @@ function renderSegments() {
   const list = $('segments');
   list.replaceChildren();
   const segments = view.project.segments;
+  const faulty = conflicting();
   segments.forEach((s, i) => {
     const angle = html('input', {
       type: 'number', step: 1, min: 0, max: 360, placeholder: 'angle', title: 'Disc rotation; typing a value locks it',
       value: s.angle === undefined ? '' : +s.angle.toFixed(1),
     });
-    angle.onchange = () => edit((p) => {
-      const seg = p.segments[i];
-      if (angle.value === '') { delete seg.angle; seg.locked = false; }
-      else { seg.angle = ((+angle.value % 360) + 360) % 360; seg.locked = true; }
-    });
+    angle.onchange = () => {
+      const degrees = ((+angle.value % 360) + 360) % 360;
+      if (angle.value !== '' && view.placed) return turn(i, degrees);
+      return edit((p) => {
+        const seg = p.segments[i];
+        if (angle.value === '') { delete seg.angle; seg.locked = false; }
+        else { seg.angle = degrees; seg.locked = true; }
+      });
+    };
     const lock = html('input', { type: 'checkbox', checked: !!s.locked, disabled: s.angle === undefined, title: 'Lock rotation' });
     lock.onchange = () => edit((p) => { p.segments[i].locked = lock.checked; }, { keepLayout: true });
     const move = (delta) => reorder(i, i + delta);
@@ -361,6 +399,10 @@ function renderSegments() {
     const picked = view.pieces.some((pc, k) => pc.segment === i && selected.has(k));
     const li = html('li', { draggable: !fixed, className: picked ? 'selected' : '' },
       swatch, html('span', { className: 'num', textContent: i + 1 }), angle, lock, up, down);
+    if (faulty.has(i)) {
+      li.classList.add('conflict');
+      li.title = 'In conflict: see Issues';
+    }
     li.onclick = (e) => {
       if (e.target.closest('input,button')) return;
       if (!e.shiftKey) selected.clear();
@@ -390,7 +432,10 @@ function renderIssues() {
     const li = html('li', { className: issue.level, textContent: issue.message });
     li.onclick = () => {
       selected.clear();
-      view.pieces.forEach((pc, k) => { if (pc.segment === issue.segment - 1) selected.add(k); });
+      const named = [issue.segment, issue.other];
+      view.pieces.forEach((pc, k) => { if (named.includes(pc.segment + 1) && pc.segment >= 0) selected.add(k); });
+      // Turn the disc view to the first segment at fault.
+      if (issue.segment) step = issue.segment - 1;
       render();
     };
     list.append(li);
@@ -421,22 +466,30 @@ function renderDisc() {
   drawnGroup = el('g', {}, g);
   discGroup = el('g', {}, g);
   const segments = view.project.segments;
-  if (view.laid) {
-    // Cutouts never overlap, so even-odd filling leaves them open.
+  if (view.placed) {
     const r = d.radius;
-    let body = `M${r} 0A${r} ${r} 0 1 0 ${-r} 0A${r} ${r} 0 1 0 ${r} 0Z`;
-    const holes = el('g', {}, null);
-    const full = [body];
+    const outline = `M${r} 0A${r} ${r} 0 1 0 ${-r} 0A${r} ${r} 0 1 0 ${r} 0Z`;
+    const turned = (i) => `rotate(${-segments[i].angle})`;
+    // Valid cutouts never overlap, so even-odd filling leaves them open. For a
+    // layout that may overlap, the server merges them.
+    const holes = view.holes ?? view.segments.map((s, i) => rotatePath(s.cutout, -segments[i].angle)).join('');
+    el('path', { d: outline + holes, class: 'discBody', 'fill-rule': 'evenodd' }, discGroup);
     view.segments.forEach((s, i) => {
-      const turn = -segments[i].angle;
-      holes.append(el('path', { d: s.cutout, transform: `rotate(${turn})` }));
-      full.push(rotatePath(s.cutout, turn));
+      el('path', { d: s.rim + s.numbers, class: 'raised', transform: turned(i) }, discGroup);
     });
-    el('path', { d: full.join(''), class: 'discBody', 'fill-rule': 'evenodd' }, discGroup);
-    view.segments.forEach((s, i) => {
-      el('path', { d: s.rim + s.numbers, class: 'raised', transform: `rotate(${-segments[i].angle})` }, discGroup);
-    });
+    for (const i of conflicting()) {
+      el('path', { d: view.segments[i].cutout, class: 'conflictCut', transform: turned(i) }, discGroup);
+    }
+    for (const issue of conflicts()) {
+      if (!issue.disc) continue;
+      const path = el('path', { d: issue.disc, class: 'conflict' }, discGroup);
+      el('title', {}, path).textContent = issue.message;
+    }
   }
+  const faults = view.placed ? conflicts().length : 0;
+  $('discNote').hidden = !faults;
+  $('discNote').textContent = `${faults} layout ${faults === 1 ? 'error' : 'errors'}, shown in red; export is blocked. `
+    + 'Type another angle, edit the split or lay out again.';
   // Frame marker, outside the rim.
   const m = el('g', { transform: `rotate(${marker - 90})` }, g);
   el('path', { d: `M0 ${d.radius}L-1.5 ${d.radius + 2}L1.5 ${d.radius + 2}Z`, class: 'marker' }, m);
@@ -452,7 +505,7 @@ function showStep(animate) {
   if (!view) return;
   drawnGroup.replaceChildren();
   cancelAnimationFrame(animation);
-  if (!view.laid) {
+  if (!view.placed) {
     $('step').textContent = 'not laid out';
     return;
   }

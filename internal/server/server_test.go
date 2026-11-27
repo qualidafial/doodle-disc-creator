@@ -3,10 +3,13 @@ package server
 import (
 	"bytes"
 	"encoding/json"
+	"io"
 	"log"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -96,5 +99,112 @@ func TestAPI(t *testing.T) {
 	h.ServeHTTP(w, r)
 	if w.Code != http.StatusUnsupportedMediaType {
 		t.Errorf("without content type: %d", w.Code)
+	}
+}
+
+// A failed layout comes back with its error, can be repaired, and cannot be
+// exported until then.
+func TestFailedLayout(t *testing.T) {
+	h := New(project.Defaults(), true)
+	type reply struct {
+		Error   string
+		Failure *struct{ Message string }
+		View    *json.RawMessage
+	}
+	type state struct {
+		Project      *project.Project
+		Placed, Laid bool
+		Holes        string
+		Segments     []struct{ Rim, Numbers string }
+		Issues       []struct {
+			Level, Code, Message, Disc string
+			Segment, Other             int
+		}
+	}
+	post := func(path string, v any) *httptest.ResponseRecorder {
+		body, err := json.Marshal(v)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r := httptest.NewRequest("POST", path, bytes.NewReader(body))
+		r.Host = "localhost"
+		r.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w
+	}
+	decode := func(data []byte, v any) {
+		if err := json.Unmarshal(data, v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ok := func(path string, v any) (s state) {
+		w := post(path, v)
+		if w.Code != http.StatusOK {
+			t.Fatalf("%s: %d %s", path, w.Code, w.Body)
+		}
+		decode(w.Body.Bytes(), &s)
+		return s
+	}
+	log.SetOutput(io.Discard)
+	defer log.SetOutput(os.Stderr)
+
+	// Two strokes that collide at equal rotations, and room to spare.
+	s := ok("/api/new", map[string]any{"svg": `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+		<g fill="none" stroke="black"><path d="M40 20H60"/><path d="M40 21H60"/><path d="M40 80H60"/></g></svg>`})
+	for i := range 2 {
+		angle := 0.0
+		s.Project.Segments[i].Angle, s.Project.Segments[i].Locked = &angle, true
+	}
+	w := post("/api/layout", s.Project)
+	var e reply
+	decode(w.Body.Bytes(), &e)
+	if w.Code != http.StatusUnprocessableEntity || e.Failure == nil || !strings.Contains(e.Error, "collide") || e.View == nil {
+		t.Fatalf("layout: %d %s", w.Code, w.Body)
+	}
+	var failed state
+	decode(*e.View, &failed)
+	check := func(s state) {
+		t.Helper()
+		if !s.Placed || s.Laid || s.Holes == "" {
+			t.Errorf("placed %v, laid %v, holes %q", s.Placed, s.Laid, s.Holes)
+		}
+		for i, sg := range s.Segments {
+			if sg.Rim == "" || sg.Numbers == "" {
+				t.Errorf("segment %d has no marks", i+1)
+			}
+		}
+		web := false
+		for _, i := range s.Issues {
+			web = web || i.Code == "layout-web" && i.Level == "error" && i.Segment > 0 && i.Other > 0 && i.Disc != ""
+		}
+		if !web {
+			t.Errorf("no overlap reported: %+v", s.Issues)
+		}
+	}
+	check(failed)
+	check(ok("/api/view", failed.Project))
+	for _, path := range []string{"/api/export/stl", "/api/export/svg"} {
+		if w := post(path, failed.Project); w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), "cannot export") {
+			t.Errorf("%s: %d %s", path, w.Code, w.Body)
+		}
+	}
+
+	// Turn one of the locked pair until nothing is in the way.
+	repaired := failed
+	i := slices.IndexFunc(repaired.Project.Segments, func(sg project.Segment) bool { return sg.Locked })
+	anchors := repaired.Project.Segments[i].Anchors
+	for angle := 7.0; angle < 360 && !repaired.Laid; angle += 40 {
+		i = slices.IndexFunc(repaired.Project.Segments, func(sg project.Segment) bool {
+			return reflect.DeepEqual(sg.Anchors, anchors)
+		})
+		*repaired.Project.Segments[i].Angle = angle
+		repaired = ok("/api/adjust", repaired.Project)
+	}
+	if !repaired.Laid || !repaired.Placed || repaired.Holes != "" {
+		t.Fatalf("not repaired: %+v", repaired.Issues)
+	}
+	if w := post("/api/export/stl", repaired.Project); w.Code != http.StatusOK {
+		t.Errorf("export: %d %s", w.Code, w.Body)
 	}
 }

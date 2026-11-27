@@ -57,9 +57,40 @@ type Failure struct {
 	Segment int    `json:"segment"` // 1-based; 0 if not specific
 	Message string `json:"message"`
 	Demand  Demand `json:"demand"`
+	// format and args made the message.
+	format string
+	args   []any
 }
 
 func (f *Failure) Error() string { return f.Message }
+
+// segNo is a segment number among the arguments of a failure message, so that
+// the message can follow a renumbering.
+type segNo int
+
+// Renumber returns the failure as it reads once each segment number n has become
+// to(n). A message naming two segments still names the lower first, and blames
+// the higher.
+func (f *Failure) Renumber(to func(int) int) *Failure {
+	out := *f
+	out.args = slices.Clone(f.args)
+	var at, numbers []int
+	for i, a := range out.args {
+		if n, ok := a.(segNo); ok {
+			at, numbers = append(at, i), append(numbers, to(int(n)))
+		}
+	}
+	slices.Sort(numbers)
+	for k, i := range at {
+		out.args[i] = segNo(numbers[k])
+	}
+	// The segment at fault is one of those the message names.
+	if out.Segment > 0 && len(numbers) > 0 {
+		out.Segment = numbers[len(numbers)-1]
+	}
+	out.Message = fmt.Sprintf(out.format, out.args...)
+	return &out
+}
 
 // MeasureDemand computes the radial demand of a set of cutouts.
 func MeasureDemand(cutouts []geom.Region, p project.Params) Demand {
@@ -240,88 +271,67 @@ type Logf func(format string, args ...any)
 // With numbers in order around the disc, the order of the items does not affect
 // the result either, so laying out a renumbered drawing again changes nothing.
 func Solve(items []Item, p project.Params, seed uint64, logf Logf) (*Result, error) {
-	// at[k] is the caller's index of the item searched k-th.
-	at := make([]int, len(items))
+	sorted, at := searchOrder(items, p)
+	res, err := solve(sorted, at, p, seed, logf)
+	if err != nil {
+		return nil, err
+	}
+	res.restore(at)
+	return res, nil
+}
+
+// searchOrder returns the items in the order they are searched, and at, where
+// at[k] is the caller's index of the item searched k-th.
+func searchOrder(items []Item, p project.Params) (sorted []Item, at []int) {
+	at = make([]int, len(items))
 	for i := range at {
 		at[i] = i
 	}
 	if p.NumbersInOrder {
 		slices.SortStableFunc(at, func(a, b int) int { return compareItems(items[a], items[b]) })
 	}
-	sorted := make([]Item, len(items))
+	sorted = make([]Item, len(items))
 	for k, i := range at {
 		sorted[k] = items[i]
 	}
-	res, err := solve(sorted, at, p, seed, logf)
-	if err != nil {
-		return nil, err
-	}
-	placements := make([]Placement, len(items))
-	for k, i := range at {
-		placements[i] = res.Placements[k]
-	}
-	res.Placements = placements
-	for n, k := range res.Order {
-		res.Order[n] = at[k]
-	}
-	return res, nil
+	return sorted, at
 }
 
-// solve is Solve for items in search order; at gives the numbers by which
-// failures refer to them.
-func solve(items []Item, at []int, p project.Params, seed uint64, logf Logf) (*Result, error) {
-	name := func(i int) int { return at[i] + 1 }
-	if logf == nil {
-		logf = func(string, ...any) {}
+// restore turns a result in search order into one in the caller's order.
+func (r *Result) restore(at []int) {
+	placements := make([]Placement, len(at))
+	for k, i := range at {
+		placements[i] = r.Placements[k]
 	}
-	if len(items) == 0 {
-		return nil, errors.New("layout: nothing to place")
+	r.Placements = placements
+	for n, k := range r.Order {
+		r.Order[n] = at[k]
 	}
-	s := &solver{g: newGrid(p), p: p, items: make([]itemData, len(items))}
-	cutouts := make([]geom.Region, len(items))
-	for i, it := range items {
-		cutouts[i] = it.Cutout
-	}
-	demand := MeasureDemand(cutouts, p)
-	fail := func(seg int, format string, args ...any) error {
-		return &Failure{Segment: seg, Message: fmt.Sprintf(format, args...), Demand: demand}
-	}
-	if demand.Peak > 1 {
-		return nil, fail(0, "at radius %.1f mm the cutouts need %.0f%% of the circle; move or scale the drawing, or split segments",
-			demand.At, demand.Peak*100)
-	}
-	// room is the number whose size is reserved for item i. When the numbers
-	// are assigned afterwards, any item may receive the longest.
-	room := func(i int) int {
-		if p.NumbersInOrder {
-			return len(items)
-		}
-		return i + 1
-	}
-	art := p.Derived().ArtRadius
-	rimNeed := 0.0
-	for i, it := range items {
-		if r := it.Cutout.MaxRadius(); r > art+0.01 {
-			return nil, fail(name(i), "segment %d reaches radius %.1f mm, beyond the art radius %.1f mm", name(i), r, art)
-		}
-		b := rimBoxes(room(i), len(it.Cutout.Polygons()), p).Rotate(-textRotation(p)).Bounds()
-		rimNeed += (b.Size().X + p.RimNumberGap) / p.Derived().DigitsOuter
-	}
-	if rimNeed > 2*math.Pi {
-		return nil, fail(0, "%d numbers do not fit around the rim; merge segments or enlarge the disc", len(items))
-	}
+}
 
+// room is the number whose size is reserved for item i of n. When the numbers
+// are assigned afterwards, any item may receive the longest.
+func room(i, n int, p project.Params) int {
+	if p.NumbersInOrder {
+		return n
+	}
+	return i + 1
+}
+
+// newSolver rasterises the items, given in search order, with at most
+// perCutout number positions beside each cutout.
+func newSolver(items []Item, p project.Params, perCutout int) *solver {
+	s := &solver{g: newGrid(p), p: p, items: make([]itemData, len(items))}
 	var wg sync.WaitGroup
-	errs := make([]error, len(items))
 	limit := make(chan struct{}, runtime.NumCPU())
 	for i := range items {
 		wg.Add(1)
 		limit <- struct{}{}
 		go func() {
 			defer func() { <-limit; wg.Done() }()
-			n := name(i)
+			n := room(i, len(items), p)
 			c := items[i].Cutout
-			rim := rimBoxes(room(i), len(c.Polygons()), p)
+			rim := rimBoxes(n, len(c.Polygons()), p)
 			d := itemData{
 				source: c,
 				cut:    s.g.raster(c, 0), web: s.g.raster(c, p.MinWeb),
@@ -334,7 +344,7 @@ func solve(items []Item, at []int, p project.Params, seed uint64, logf Logf) (*R
 			}
 			for _, part := range c.Polygons() {
 				var ms []labelMasks
-				for _, cand := range candidates(room(i), part, c, p) {
+				for _, cand := range spread(candidates(n, part, c, p, false), perCutout) {
 					ms = append(ms, labelMasks{
 						candidate: cand,
 						raw:       s.g.raster(cand.box, 0),
@@ -342,21 +352,60 @@ func solve(items []Item, at []int, p project.Params, seed uint64, logf Logf) (*R
 						amb:       s.g.raster(cand.box, math.Max(p.NumberGap, cand.dist+p.NumberMargin)),
 					})
 				}
-				if len(ms) == 0 {
-					errs[i] = fail(n, "no room for the number beside a cutout of segment %d; move or scale the drawing", n)
-				}
 				d.parts = append(d.parts, ms)
 			}
 			s.items[i] = d
 		}()
 	}
 	wg.Wait()
-	for _, err := range errs {
-		if err != nil {
-			return nil, err
+	return s
+}
+
+// solve is Solve for items in search order; at gives the numbers by which
+// failures refer to them.
+func solve(items []Item, at []int, p project.Params, seed uint64, logf Logf) (*Result, error) {
+	name := func(i int) segNo { return segNo(at[i] + 1) }
+	if logf == nil {
+		logf = func(string, ...any) {}
+	}
+	if len(items) == 0 {
+		return nil, errors.New("layout: nothing to place")
+	}
+	cutouts := make([]geom.Region, len(items))
+	for i, it := range items {
+		cutouts[i] = it.Cutout
+	}
+	demand := MeasureDemand(cutouts, p)
+	fail := func(seg segNo, format string, args ...any) error {
+		return &Failure{Segment: int(seg), Message: fmt.Sprintf(format, args...), Demand: demand,
+			format: format, args: args}
+	}
+	if demand.Peak > 1 {
+		return nil, fail(0, "at radius %.1f mm the cutouts need %.0f%% of the circle; move or scale the drawing, or split segments",
+			demand.At, demand.Peak*100)
+	}
+	art := p.Derived().ArtRadius
+	rimNeed := 0.0
+	for i, it := range items {
+		if r := it.Cutout.MaxRadius(); r > art+0.01 {
+			return nil, fail(name(i), "segment %d reaches radius %.1f mm, beyond the art radius %.1f mm", name(i), r, art)
+		}
+		b := rimBoxes(room(i, len(items), p), len(it.Cutout.Polygons()), p).Rotate(-textRotation(p)).Bounds()
+		rimNeed += (b.Size().X + p.RimNumberGap) / p.Derived().DigitsOuter
+	}
+	if rimNeed > 2*math.Pi {
+		return nil, fail(0, "%d numbers do not fit around the rim; merge segments or enlarge the disc", len(items))
+	}
+
+	s := newSolver(items, p, maxCandidates)
+	for i, it := range s.items {
+		if slices.ContainsFunc(it.parts, func(part []labelMasks) bool { return len(part) == 0 }) {
+			return nil, fail(name(i), "no room for the number beside a cutout of segment %d; move or scale the drawing", name(i))
 		}
 	}
 
+	var wg sync.WaitGroup
+	limit := make(chan struct{}, runtime.NumCPU())
 	positions := 0
 	for _, it := range s.items {
 		for _, part := range it.parts {

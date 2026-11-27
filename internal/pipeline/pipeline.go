@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 
 	"doodledisc/internal/geom"
 	"doodledisc/internal/layout"
@@ -23,9 +24,10 @@ type State struct {
 	Pieces   []segment.Piece
 	Groups   []segment.Group
 	Issues   []segment.Issue
-	// Laid reports whether the project holds a complete layout that passes
-	// verification.
-	Laid bool
+	// Placed reports whether the project holds a complete layout of the current
+	// segments, and Laid whether that layout also passes verification. Only
+	// then can the disc be exported.
+	Placed, Laid bool
 	// Progress, if set, reports on long operations. It may be called from
 	// another goroutine.
 	Progress layout.Logf
@@ -58,26 +60,31 @@ func (s *State) derive() {
 	p.Hidden = segment.HiddenParts(s.Pieces, p.Transform)
 	p.Segments, s.Groups = segment.Assign(s.Pieces, p.Segments, p.Transform)
 	s.Issues = segment.Check(s.Groups, p.Params)
-	s.Laid = false
-	if pl, ok := s.placements(); ok {
-		eff := p.Effective()
-		problems := layout.Verify(s.items(false), pl, eff)
-		if len(problems) == 0 {
-			s.Laid = true
-			if p.DigitHeight > 0 {
-				msg := fmt.Sprintf("numbers shrunk to %g mm to fit", p.DigitHeight)
-				if p.DigitHeight < p.Params.MinDigitHeight {
-					msg += fmt.Sprintf(", below the printable minimum of %g mm", p.Params.MinDigitHeight)
-				}
-				s.Issues = append(s.Issues, segment.Issue{Level: segment.Warning, Code: "shrunk", Message: msg})
-			}
-		} else {
-			for _, i := range problems {
-				i.Level = segment.Warning
-				i.Code = "layout-" + i.Code
-				s.Issues = append(s.Issues, i)
-			}
+	s.Placed, s.Laid = false, false
+	pl, ok := s.placements()
+	if !ok {
+		return
+	}
+	problems := layout.Verify(s.items(false), pl, p.Effective())
+	// A layout made for other cutouts cannot be shown at all.
+	stale := slices.ContainsFunc(problems, func(i segment.Issue) bool { return i.Code == "stale" })
+	s.Placed, s.Laid = !stale, len(problems) == 0
+	for _, i := range problems {
+		i.Code = "layout-" + i.Code
+		if stale {
+			i.Level = segment.Warning
 		}
+		s.Issues = append(s.Issues, i)
+	}
+	if s.Placed && p.DigitHeight > 0 {
+		msg := fmt.Sprintf("numbers shrunk to %g mm", p.DigitHeight)
+		if s.Laid {
+			msg += " to fit"
+		}
+		if p.DigitHeight < p.Params.MinDigitHeight {
+			msg += fmt.Sprintf(", below the printable minimum of %g mm", p.Params.MinDigitHeight)
+		}
+		s.Issues = append(s.Issues, segment.Issue{Level: segment.Warning, Code: "shrunk", Message: msg})
 	}
 }
 
@@ -173,16 +180,24 @@ func (s *State) Demand() layout.Demand {
 	return layout.MeasureDemand(cuts, s.Project.Params)
 }
 
+// LayoutError reports that no valid layout was found, and that the project now
+// holds the least bad one instead, for the operator to see and repair.
+type LayoutError struct{ Err error }
+
+func (e *LayoutError) Error() string { return e.Err.Error() }
+func (e *LayoutError) Unwrap() error { return e.Err }
+
 // Layout places every segment and stores the result in the project. If the
 // segments do not fit with numbers at the configured size, the numbers shrink,
 // no further than needed and never below the configured floor.
+//
+// If there is no valid layout, the project receives a complete one with
+// problems, which block export, and the error is a *LayoutError.
 func (s *State) Layout() (*layout.Result, error) {
-	for _, i := range segment.Check(s.Groups, s.Project.Params) {
-		if i.Level == segment.Error {
-			return nil, fmt.Errorf("fix this before laying out: %s", i.Message)
-		}
-	}
 	items := s.items(true)
+	if err := s.blocked(); err != nil {
+		return s.compromise(items, 0, err)
+	}
 	base := s.Project.Params
 	// solve tries one digit height; zero means the configured size.
 	solve := func(height float64, restarts int) (*layout.Result, error) {
@@ -198,10 +213,13 @@ func (s *State) Layout() (*layout.Result, error) {
 	res, failed := solve(0, base.Restarts)
 	if failed != nil {
 		var f *layout.Failure
+		if !errors.As(failed, &f) {
+			return nil, failed
+		}
 		shrink := base.ShrinkHeights()
 		// Smaller numbers cannot help cutouts that do not fit at all.
-		if !errors.As(failed, &f) || f.Demand.Peak > 1 || len(shrink) == 0 {
-			return nil, failed
+		if f.Demand.Peak > 1 || len(shrink) == 0 {
+			return s.compromise(items, 0, failed)
 		}
 		s.logf("%v", failed)
 		s.logf("shrinking numbers: checking that the %g mm floor fits", shrink[len(shrink)-1])
@@ -209,7 +227,7 @@ func (s *State) Layout() (*layout.Result, error) {
 		var err error
 		height = shrink[last]
 		if res, err = solve(height, base.Restarts); err != nil {
-			return nil, failed
+			return s.compromise(items, height, failed)
 		}
 		s.logf("the floor fits; looking for a larger size that also does")
 		// Bisect for the largest of the intermediate sizes that fits.
@@ -225,9 +243,76 @@ func (s *State) Layout() (*layout.Result, error) {
 
 	p := base.WithDigitHeight(height)
 	numbered, placements := res.InOrder(items)
-	if problems := layout.Verify(numbered, placements, p); len(problems) > 0 {
-		return nil, fmt.Errorf("layout failed verification: %s", problems[0].Message)
+	problems := layout.Verify(numbered, placements, p)
+	s.store(res, height)
+	if len(problems) > 0 {
+		return nil, &LayoutError{fmt.Errorf("layout failed verification: %s", problems[0].Message)}
 	}
+	s.logf("laid out with %g mm digits: closest rotations %.1f° apart, least number clearance %.1f mm",
+		p.CutoutDigitHeight, res.Spread, res.Clarity)
+	return res, nil
+}
+
+// blocked reports a fault of the segments themselves that rules out any layout.
+func (s *State) blocked() error {
+	for _, i := range segment.Check(s.Groups, s.Project.Params) {
+		if i.Level == segment.Error {
+			return fmt.Errorf("fix this before laying out: %s", i.Message)
+		}
+	}
+	return nil
+}
+
+// compromise stores the least bad layout in place of one that failed for the
+// given cause, with digits of the given height or, if that does no more harm, of
+// the configured size. Should the layout turn out to be valid after all, it is a
+// success.
+func (s *State) compromise(items []layout.Item, height float64, cause error) (*layout.Result, error) {
+	base := s.Project.Params
+	s.logf("%v", cause)
+	res, err := layout.Compromise(items, base.WithDigitHeight(height), s.Project.Seed, s.Progress)
+	if err != nil {
+		// With nothing to place there is nothing to show either.
+		return nil, cause
+	}
+	damage := func(r *layout.Result, height float64) layout.Damage {
+		numbered, placements := r.InOrder(items)
+		return layout.Assess(layout.Verify(numbered, placements, base.WithDigitHeight(height)))
+	}
+	if height > 0 {
+		angles := make([]float64, len(items))
+		for i, pl := range res.Placements {
+			angles[i] = pl.Angle
+		}
+		full := layout.Arrange(items, angles, nil, base)
+		if damage(full, 0).Compare(damage(res, height)) <= 0 {
+			res, height = full, 0
+		}
+	}
+	fault := s.blocked()
+	valid := fault == nil && damage(res, height).Problems == 0
+	s.store(res, height)
+	if valid {
+		s.logf("the least bad layout has no problems after all")
+		return res, nil
+	}
+	// The cause names segments by their numbers before this layout.
+	if fault != nil {
+		cause = s.blocked()
+	}
+	var f *layout.Failure
+	if res.Order != nil && errors.As(cause, &f) {
+		now := make([]int, len(res.Order))
+		for k, i := range res.Order {
+			now[i] = k
+		}
+		cause = f.Renumber(func(n int) int { return now[n-1] + 1 })
+	}
+	return nil, &LayoutError{cause}
+}
+
+// store puts a layout of the current segments in the project.
+func (s *State) store(res *layout.Result, height float64) {
 	s.Project.DigitHeight = height
 	for i := range s.Project.Segments {
 		a := res.Placements[i].Angle
@@ -243,22 +328,46 @@ func (s *State) Layout() (*layout.Result, error) {
 		s.Project.Segments = ordered
 	}
 	s.derive()
-	s.logf("laid out with %g mm digits: closest rotations %.1f° apart, least number clearance %.1f mm",
-		p.CutoutDigitHeight, res.Spread, res.Clarity)
-	return res, nil
+}
+
+// Adjust keeps every stored rotation, as after one has been edited, and places
+// the numbers again, moving only those whose positions no longer work. With
+// numbers in order around the disc it renumbers to suit the rotations. Whether
+// the result is valid shows in Laid and the issues. A project without a rotation
+// for every segment is left as it is.
+func (s *State) Adjust() {
+	items := s.items(false)
+	if len(items) == 0 {
+		return
+	}
+	angles := make([]float64, len(items))
+	keep := make([][]geom.Pt, len(items))
+	for i, sg := range s.Project.Segments {
+		if sg.Angle == nil {
+			return
+		}
+		angles[i] = *sg.Angle
+		if len(sg.Labels) == len(items[i].Cutout.Polygons()) {
+			keep[i] = sg.Labels
+		}
+	}
+	s.store(layout.Arrange(items, angles, keep, s.Project.Effective()), s.Project.DigitHeight)
 }
 
 // Plate returns the finished disc. It requires a verified layout.
 func (s *State) Plate() (mesh.Plate, error) {
 	p := s.Project.Effective()
 	pl, ok := s.placements()
-	if !ok || !s.Laid {
+	if !ok || !s.Placed {
 		return mesh.Plate{}, errors.New("lay out the disc before exporting")
 	}
 	for _, i := range s.Issues {
 		if i.Level == segment.Error {
 			return mesh.Plate{}, fmt.Errorf("cannot export: %s", i.Message)
 		}
+	}
+	if !s.Laid {
+		return mesh.Plate{}, errors.New("cannot export: the layout has errors")
 	}
 	var cuts, marks []geom.Region
 	for i, g := range s.Groups {

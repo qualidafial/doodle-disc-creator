@@ -52,13 +52,32 @@ The server has no authentication and binds to loopback by default.
    ![Cut mode: the sailboat's lines coloured by number, with a round cut point wherever a line is split, beside the list of 12 numbers](docs/images/split.png)
 
 3. **Auto-fit** searches downward from the size that fills the art area for a size and position that can be laid out. It replaces your position and usually moves the drawing off centre; see [Why drawings move off centre](#why-drawings-move-off-centre).
-4. **Lay out** keeps your position and chooses rotations and number placements. By default it then numbers the segments so that the numbers run clockwise around the rim, which reorders the list; a locked angle stays with its segment. **Reroll** tries another arrangement. Type an angle to lock a segment there.
+4. **Lay out** keeps your position and chooses rotations and number placements. By default it then numbers the segments so that the numbers run clockwise around the rim, which reorders the list; a locked angle stays with its segment. **Reroll** tries another arrangement. Type an angle to lock a segment there. If there is no valid layout, see [When layout fails](#when-layout-fails).
 5. **Check** the disc view: step through the numbers and watch the drawing build up. **Remove disc** shows the result. With **Source art** on, the imported drawing is dark inside the pale cutouts, showing how much of each cutout is room for the pencil; turn it off to see the fully filled cutouts.
 6. **Export STL.** **Save project** keeps everything in one JSON file. Files are named after the imported drawing: `cat.svg` gives `cat-doodle-disc.stl`, `cat-doodle-disc.svg` and the project `cat.json`.
 
 **Direction arrows** (Settings → Disc) help on busy discs: beside each rim number, an arrow points toward that segment's cutout number, one arrow per number. They are raised like the numbers, take extra room around the rim, and apply after **Lay out**.
 
 Red issues block layout or export. Orange warnings mark places that will print but may break; add a cut there. "Suggest split" and "Clear splits" discard manual edits (Undo restores them).
+
+### When layout fails
+
+**Lay out** and **Reroll** report why, and still place every segment, as well as they can. The disc view shows that layout with the conflicts in red and the cutouts involved outlined; the list marks their numbers, and **Issues** names them. Click an issue to select its segments and turn the disc to the first. Export stays blocked. The layout is saved with the project, and **Undo** returns to what was there before.
+
+"Least bad" means, in this order:
+
+1. the fewest segments in the way: changing those alone would clear every conflict;
+2. the fewest pairs of rim numbers too close to each other;
+3. the least disc area where cutouts come closer than the min web;
+4. the fewest problems in all, which includes numbers without a clear position.
+
+On the test drawings all but one or two segments can be left alone. To repair the layout:
+
+- **Type an angle** for a segment in conflict. It is locked there, the other rotations stay, the numbers are placed again, and the conflicts update at once. With numbers in order around the disc, the segment may change its number. This also works on a valid layout.
+- **Unlock** a segment, or lock others where they are, and **Lay out** or **Reroll** again.
+- **Cut**, merge, **Suppress**, move or resize, or change a setting. Each discards the layout, so lay out again.
+
+If the split itself rules a layout out (an island, or a segment beyond the art radius), a layout is shown too, but that fault has to be fixed in the drawing. **Auto-fit** does not produce a failed layout; it leaves the drawing where it was.
 
 ### Preparing artwork
 
@@ -161,7 +180,7 @@ flowchart LR
 | `internal/geom` | Offsets, booleans, distances (wraps Clipper) |
 | `internal/segment` | Pieces from cuts, grouping, auto split, validation |
 | `internal/font` | Rounded single-stroke digits |
-| `internal/layout` | Rotation search, number placement, exact verification |
+| `internal/layout` | Rotation search, number placement, exact verification, least bad layouts |
 | `internal/mesh` | Watertight extrusion, STL and SVG |
 | `internal/pipeline` | Ties the stages to a project; auto-fit, coupon |
 | `internal/server` | HTTP API and `web/` UI |
@@ -182,6 +201,14 @@ flowchart LR
 5. **Number.** When numbers run around the disc, which segment gets which number is only known now. The search therefore reserves room for the longest number beside every cutout and at every rim position, so any numbering fits; the numbers are then assigned by rotation, and shorter ones slide within their room toward their cutouts.
 
 The same project and seed give the same layout. With ordered numbers, the current numbering has no effect on it.
+
+**Failed layouts.** When the search finds nothing, a second one looks for the [least bad placement](#when-layout-fails). It uses the same rasters and tables:
+
+1. **Repair.** Starting with nothing placed, it repeatedly takes a segment left out, puts it where it displaces the least, and sets aside what it displaced. A segment displaced often grows heavier, so the search does not go round in circles. Each of up to 48 attempts keeps the most segments it ever had placed clear of each other.
+2. **Fit the rest.** Each remaining segment goes where its cutouts overlap the others least, keeping its rim number clear if anywhere allows.
+3. **Measure.** For the best few attempts, numbers are placed by exact distances, as far as possible without fault, and the verification errors decide. Where the search tried to shrink the digits, the layout uses the auto-shrink floor unless full-size digits do no more harm.
+
+It adds about one to four seconds to a failure, more with very many segments. Should its layout pass verification, which exact distances occasionally allow where the conservative raster did not, it counts as a success. A layout the search found but verification rejects is shown as it is. Typed angles use only step 3.
 
 **Mesh.** Raised shapes never overlap cutouts, so the solid is assembled directly from 2D polygons without 3D boolean operations, and is checked to be closed before export.
 
@@ -204,7 +231,8 @@ LAYOUT_BENCH=1 go test -run LayoutBenchmark -timeout 60m -v ./internal/pipeline 
 - No frame model; set the rim number distance and marker angle to match yours.
 - STL only, no 3MF or per-colour bodies.
 - Tongue warnings consider only tongues narrower than the min neck and wrapped by one connected cutout. Review the disc view.
-- Layout is a randomized search. "No layout found after N attempts" does not prove that none exists; "cannot both fit" and "no arrangement of angles fits" mean none does at the current size and cuts. Crowded drawings take several seconds.
+- Layout is a randomized search. "No layout found after N attempts" does not prove that none exists; "cannot both fit" and "no arrangement of angles fits" mean none does at the current size and cuts, to the resolution of the raster. Crowded drawings take several seconds.
+- The least bad layout is a heuristic too: another seed may leave fewer segments in the way. The rotations of a failed layout can only be typed; numbers cannot be moved by hand.
 
 ## License
 

@@ -59,13 +59,14 @@
   <section id="discPane">
     <div class="bar">
       <h2>Disc</h2>
-      <button id="prev" data-needs="layout">◀</button>
+      <button id="prev" data-needs="placed">◀</button>
       <span id="step">–</span>
-      <button id="next" data-needs="layout">▶</button>
+      <button id="next" data-needs="placed">▶</button>
       <label><input id="hideDisc" type="checkbox"> Remove disc</label>
       <label title="Draw the imported art inside each filled cutout"><input id="showSource" type="checkbox" checked> Source art</label>
     </div>
     <svg id="disc" viewBox="-62.4 -62.4 124.8 124.8"></svg>
+    <p id="discNote" role="alert" hidden></p>
     <h3>Fill by radius</h3>
     <svg id="demand" viewBox="0 0 200 50" preserveAspectRatio="none"></svg>
     <p id="demandText" class="help"></p>

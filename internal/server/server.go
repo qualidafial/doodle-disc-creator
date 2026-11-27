@@ -56,6 +56,10 @@ func New(defaults project.Params, loopback bool) http.Handler {
 	mux.HandleFunc("POST /api/layout", s.view(s.logged("layout", func(st *pipeline.State) (any, error) {
 		return st.Layout()
 	})))
+	mux.HandleFunc("POST /api/adjust", s.view(func(st *pipeline.State) (any, error) {
+		st.Adjust()
+		return nil, nil
+	}))
 	mux.HandleFunc("POST /api/export/stl", s.export("doodle-disc.stl", "model/stl", writeSTL))
 	mux.HandleFunc("POST /api/export/svg", s.export("doodle-disc.svg", "image/svg+xml", mesh.WriteSVG))
 	mux.HandleFunc("POST /api/coupon", s.coupon)
@@ -100,16 +104,22 @@ type errorBody struct {
 	Error   string               `json:"error"`
 	Fields  []project.FieldError `json:"fields,omitempty"`
 	Failure *layout.Failure      `json:"failure,omitempty"`
+	// View is the new state of a project that a failed action still changed.
+	View *view `json:"view,omitempty"`
 }
 
-func fail(w http.ResponseWriter, status int, err error) {
+func describe(err error) errorBody {
 	body := errorBody{Error: err.Error()}
 	var fields project.Errors
 	if errors.As(err, &fields) {
 		body.Fields = fields
 	}
 	errors.As(err, &body.Failure)
-	reply(w, status, body)
+	return body
+}
+
+func fail(w http.ResponseWriter, status int, err error) {
+	reply(w, status, describe(err))
 }
 
 // read decodes a JSON request. Requiring the JSON content type forces a CORS
@@ -215,7 +225,13 @@ func (s *server) view(action func(*pipeline.State) (any, error)) http.HandlerFun
 		}
 		result, err := action(st)
 		if err != nil {
-			fail(w, http.StatusUnprocessableEntity, err)
+			body := describe(err)
+			var kept *pipeline.LayoutError
+			if errors.As(err, &kept) {
+				v := buildView(st, nil)
+				body.View = &v
+			}
+			reply(w, http.StatusUnprocessableEntity, body)
 			return
 		}
 		reply(w, http.StatusOK, buildView(st, result))

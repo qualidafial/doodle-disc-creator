@@ -21,3 +21,4 @@
 - 0019 — Busy art is simplified by suppressing pieces. They are recorded by the art they cover (a stroke range or a filled area), not by a piece anchor, and a piece mostly covered is suppressed, so the choice survives cuts and a suggested split
 - 0020 — Strokes and fills have separate pen allowances (1.5 and 0.5 mm diameter): a stroke needs a channel a blunt pencil fits into, a fill only room to reach its edges. The stroke one keeps the name `penAllowance` so saved projects still load (Supersedes part of 0003)
 - 0021 — Released under the MIT license, which both dependencies (go.clipper: BSL-1.0; go-earcut: ISC) are compatible with; published as a casual personal project with no promise to accept or review contributions
+- 0022 — [A failed layout is stored and shown with its conflicts, chosen for the fewest segments in the way, then clear rim numbers, then the least overlapping area; typed angles keep the layout so it can be repaired](0022-failed-layouts.md)

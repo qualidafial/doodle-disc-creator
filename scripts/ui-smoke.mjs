@@ -7,6 +7,14 @@
 import { drive } from './browser.mjs';
 
 async function main({ cdp, evaluate, until, idle, text, count, click, expect, shoot, mouse, importSvg }) {
+  // choose picks a file in a file input.
+  const choose = (id, content, name) => evaluate(`(() => {
+    const input = document.getElementById('${id}');
+    const data = new DataTransfer();
+    data.items.add(new File([${JSON.stringify(content)}], '${name}'));
+    input.files = data.files;
+    input.dispatchEvent(new Event('change'));
+  })()`);
   const svg = await importSvg('face.svg');
   const pieces = await count('#drawing .piece');
   await shoot('1-imported');
@@ -342,6 +350,105 @@ async function main({ cdp, evaluate, until, idle, text, count, click, expect, sh
   await until('the move', idle);
   const after = await boxes();
   expect(Math.abs(after[2][0] - during[2][0]) <= 2 && Math.abs(after[2][1] - during[2][1]) <= 2, `artwork jumped on release: ${during[2]} -> ${after[2]}`);
+
+  // A failed layout is shown with its conflicts. Two of these strokes are so
+  // close that they collide at equal rotations; there is room to spare.
+  await evaluate("document.querySelector('input[value=select]').click()");
+  await choose('importSvg', '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><g fill="none" stroke="black">'
+    + '<path d="M40 20H60"/><path d="M40 21H60"/><path d="M40 80H60"/></g></svg>', 'lines.svg');
+  await until('the second import', `${idle} && document.querySelectorAll('#segments li').length === 3`);
+  const type = async (i, degrees) => {
+    await evaluate(`(() => {
+      const input = document.querySelectorAll('#segments input[type=number]')[${i}];
+      input.value = '${degrees}';
+      input.dispatchEvent(new Event('change'));
+    })()`);
+    await settled();
+  };
+  const rotations = () => evaluate(`[...document.querySelectorAll('#segments li')].map((li) => ({
+    angle: +li.querySelector('input[type=number]').value, locked: li.querySelector('input[type=checkbox]').checked,
+  }))`);
+  const disabled = (id) => evaluate(`document.getElementById('${id}').disabled`);
+  const failing = async (what) => {
+    expect(await count('#disc .conflict') > 0 && await count('#disc .conflictCut') === 2, `${what}: conflicts are not highlighted`);
+    expect(await count('#disc .raised') === 3, `${what}: not every segment is placed`);
+    expect(await count('#segments li.conflict') === 2, `${what}: the list does not mark the pair`);
+    const issues = await evaluate("[...document.querySelectorAll('#issues li.error')].map((li) => li.textContent).join('; ')");
+    expect(/cutouts \d and \d (overlap|are)/.test(issues), `${what}: issues: ${issues}`);
+    expect(await disabled('exportStl') && await disabled('exportSvg'), `${what}: export is not blocked`);
+    expect(!await disabled('next') && !await evaluate("document.getElementById('discNote').hidden"), `${what}: the disc view is off`);
+  };
+  const repaired = async (what) => {
+    expect(await count('#disc .conflict, #disc .conflictCut, #segments li.conflict, #issues li.error') === 0, `${what}: conflicts remain: ${await text('issues')}`);
+    expect(!await disabled('exportStl') && await evaluate("document.getElementById('discNote').hidden"), `${what}: still blocked`);
+    expect((await text('status')).includes('laid out'), `${what}: ${await text('status')}`);
+  };
+  await type(0, 0);
+  await type(1, 0);
+  await click('layout');
+  const message = await text('status');
+  expect(/locked segments \d and \d collide/.test(message) && message.includes('closest placement'), `status: ${message}`);
+  expect(await evaluate("document.getElementById('status').classList.contains('error')"), 'the failure is not shown as an error');
+  await failing('failed layout');
+  const named = message.match(/segments (\d) and (\d)/).slice(1).map((n) => n - 1).sort();
+  const pair = (await rotations()).flatMap((r, i) => (r.locked ? [i] : []));
+  expect(`${named}` === `${pair}`, `the message names ${named}, the locks are on ${pair}`);
+  await evaluate("document.querySelector('#issues li.error').click()");
+  expect(await count('#segments li.selected') === 2, 'clicking the issue did not select both segments');
+  await shoot('10-failed');
+
+  // Saved and reopened, the failed layout is still there.
+  await evaluate(`(() => {
+    const make = URL.createObjectURL.bind(URL);
+    URL.createObjectURL = (blob) => { window.blob = blob; return make(blob); };
+  })()`);
+  await evaluate("document.getElementById('save').click()");
+  const project = await evaluate('window.blob.text()');
+  await click('undo');
+  expect(await count('#disc .raised') === 0, 'undo did not remove the failed layout');
+  await choose('openProject', project, 'lines.json');
+  await until('the reopened project', `${idle} && document.querySelectorAll('#disc .raised').length === 3`);
+  await failing('reopened layout');
+
+  // Typing another angle repairs it by hand. Pick the middle of the widest gap
+  // between the rotations at which the other two strokes would be in the way;
+  // the third lies half a turn from the pair.
+  const placed = await rotations();
+  const [stay, go] = pair;
+  const third = 3 - stay - go;
+  const taken = [placed[stay].angle, (placed[third].angle + 180) % 360].sort((a, b) => a - b);
+  const gaps = [[taken[1] - taken[0], taken[0]], [360 - taken[1] + taken[0], taken[1]]].sort((a, b) => b[0] - a[0]);
+  const free = Math.round(gaps[0][1] + gaps[0][0] / 2) % 360;
+  await type(go, free);
+  await repaired(`turned to ${free}`);
+  await shoot('11-repaired');
+  // Turning it back shows the conflict again at once.
+  const moved2 = (await rotations()).findIndex((r) => r.locked && Math.abs(r.angle - free) < 0.1);
+  await type(moved2, placed[stay].angle);
+  await failing('turned back');
+  await shoot('12-turned-back');
+  // So does releasing a lock and laying out again.
+  await evaluate("document.querySelector('#segments li.conflict input[type=checkbox]').click()");
+  await settled();
+  await failing('unlocked');
+  await click('layout');
+  await repaired('laid out again');
+
+  // A real drawing too large for the disc still shows every segment, with few
+  // of them in conflict.
+  await choose('importSvg', svg, 'face.svg');
+  await until('the third import', `${idle} && document.querySelectorAll('#segments li').length > 3`);
+  await click('layout');
+  const overfull = await text('status');
+  expect(overfull.includes('of the circle') && overfull.includes('closest placement'), `status: ${overfull}`);
+  const total = await count('#segments li');
+  const involved = await count('#segments li.conflict');
+  expect(await count('#disc .raised') === total, 'not every segment is placed');
+  expect(involved > 0 && involved < total && await count('#disc .conflict') > 0, `${involved} of ${total} segments in conflict`);
+  expect(await disabled('exportStl'), 'export is not blocked');
+  await evaluate("document.querySelector('#issues li.error').click()");
+  await new Promise((r) => setTimeout(r, 500));
+  await shoot('13-overfull');
 
   expect(cdp.errors.length === 0, `script errors:\n${cdp.errors.join('\n')}`);
   console.log('UI smoke test passed');

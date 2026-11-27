@@ -100,6 +100,10 @@ func (s *solver) keepNumbered(open angles, i, j int) {
 	it := &s.items[j]
 	some := make(angles, s.g.words)
 	for k, cands := range it.parts {
+		// Only a compromise goes on past a part with no position at all.
+		if len(cands) == 0 {
+			continue
+		}
 		clear(some)
 		for c := range cands {
 			for x, word := range s.nearSet(i, it.first[k]+c) {

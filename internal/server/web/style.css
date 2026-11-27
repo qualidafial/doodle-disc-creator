@@ -65,6 +65,11 @@ svg * { vector-effect: non-scaling-stroke; }
 /* Warm, to stand apart from both the disc and the paper. */
 .drawn.allowance { fill: #ffcf70; }
 .marker { fill: var(--error); }
+/* Problems of a failed layout, and the cutouts involved. */
+.conflict { fill: #e00; fill-opacity: .6; stroke: #e00; stroke-width: 2; }
+.conflictCut { fill: none; stroke: #e00; stroke-width: 1.5; pointer-events: none; }
+#discNote { color: var(--error); margin: 4px 0; }
+#segments li.conflict .num { color: var(--error); }
 #demand { width: 100%; height: 60px; background: var(--panel); border: 1px solid var(--line); }
 #demand rect { fill: var(--accent); }
 #demand rect.over { fill: var(--error); }

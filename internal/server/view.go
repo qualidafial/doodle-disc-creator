@@ -76,16 +76,26 @@ type view struct {
 	Segments       []segmentView        `json:"segments"`
 	Issues         []issueView          `json:"issues"`
 	Demand         layout.Demand        `json:"demand"`
-	Laid           bool                 `json:"laid"`
-	Result         any                  `json:"result,omitempty"`
+	// Placed means there is a layout to show, and Laid that it is also valid
+	// and can be exported.
+	Placed bool `json:"placed"`
+	Laid   bool `json:"laid"`
+	// Holes is the union of all cutouts on the disc, given for an invalid
+	// layout, whose cutouts may overlap.
+	Holes  string `json:"holes,omitempty"`
+	Result any    `json:"result,omitempty"`
 }
 
 type issueView struct {
 	Level   segment.Level `json:"level"`
 	Code    string        `json:"code"`
 	Segment int           `json:"segment"`
-	Message string        `json:"message"`
-	Area    string        `json:"area,omitempty"`
+	// Other is the second segment of a conflict between two.
+	Other   int    `json:"other,omitempty"`
+	Message string `json:"message"`
+	// Area is the part at fault in the drawing, and Disc that on the disc.
+	Area string `json:"area,omitempty"`
+	Disc string `json:"disc,omitempty"`
 }
 
 func buildView(s *pipeline.State, result any) view {
@@ -93,7 +103,7 @@ func buildView(s *pipeline.State, result any) view {
 	eff := s.Project.Effective()
 	v := view{
 		Project: s.Project, Derived: p.Derived(), ParamWarnings: p.Warnings(),
-		ImportWarnings: s.Drawing.Warnings, Demand: s.Demand(), Laid: s.Laid, Result: result,
+		ImportWarnings: s.Drawing.Warnings, Demand: s.Demand(), Placed: s.Placed, Laid: s.Laid, Result: result,
 		Elements: make([]elementView, len(s.Elements)),
 		Pieces:   make([]pieceView, len(s.Pieces)),
 		Segments: make([]segmentView, len(s.Groups)),
@@ -102,9 +112,13 @@ func buildView(s *pipeline.State, result any) view {
 	for i, e := range s.Elements {
 		v.Elements[i] = elementView{Kind: e.Kind, Closed: e.Closed, Path: e.Path, Rings: e.Region}
 	}
+	var turned []geom.Region // cutouts on the disc, for an invalid layout
 	for i, g := range s.Groups {
 		v.Segments[i].Cutout = pathData(g.Cutout)
-		if sg := s.Project.Segments[i]; s.Laid && sg.Angle != nil {
+		if sg := s.Project.Segments[i]; s.Placed && sg.Angle != nil {
+			if !s.Laid {
+				turned = append(turned, g.Cutout.Rotate(-*sg.Angle))
+			}
 			v.Segments[i].Rim = pathData(layout.RimMarks(i+1, sg.Labels, eff))
 			var numbers []geom.Region
 			for _, at := range sg.Labels {
@@ -129,8 +143,14 @@ func buildView(s *pipeline.State, result any) view {
 			Line: line, Width: pc.Width, Area: pathData(area),
 		}
 	}
+	if turned != nil {
+		// Just inside the outline, so that no hole shares an edge with it.
+		inside := geom.Region{geom.Circle(geom.Pt{}, p.Derived().Radius-0.01, 360)}
+		v.Holes = pathData(geom.Intersect(geom.Union(turned...), inside))
+	}
 	for _, i := range s.Issues {
-		v.Issues = append(v.Issues, issueView{i.Level, i.Code, i.Segment, i.Message, pathData(i.Region)})
+		v.Issues = append(v.Issues, issueView{Level: i.Level, Code: i.Code, Segment: i.Segment, Other: i.Other,
+			Message: i.Message, Area: pathData(i.Region), Disc: pathData(i.Disc)})
 	}
 	return v
 }

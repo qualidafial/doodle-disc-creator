@@ -22,6 +22,10 @@ type Issue struct {
 	Segment int         `json:"segment"` // 1-based number; 0 for the whole disc
 	Message string      `json:"message"`
 	Region  geom.Region `json:"region,omitempty"` // paper frame
+	// Other is the second segment of a conflict between two, or zero.
+	Other int `json:"other,omitempty"`
+	// Disc is the area at fault on the disc, for problems of a layout.
+	Disc geom.Region `json:"disc,omitempty"` // disc frame
 }
 
 // thinWeb reports whether two separate cutouts of one segment come closer than
@@ -51,12 +55,12 @@ func Check(groups []Group, p project.Params) []Issue {
 			}
 		}
 		if len(holes) > 0 {
-			out = append(out, Issue{Error, "island", n,
-				fmt.Sprintf("segment %d encloses material that would fall out; add a cut or separate its pieces", n), holes})
+			out = append(out, Issue{Level: Error, Code: "island", Segment: n,
+				Message: fmt.Sprintf("segment %d encloses material that would fall out; add a cut or separate its pieces", n), Region: holes})
 		}
 		for _, r := range Tongues(g.Cutout, p) {
-			out = append(out, Issue{Warning, "fragile", n,
-				fmt.Sprintf("segment %d wraps a long narrow tongue that may break; add a cut at its tip", n), r})
+			out = append(out, Issue{Level: Warning, Code: "fragile", Segment: n,
+				Message: fmt.Sprintf("segment %d wraps a long narrow tongue that may break; add a cut at its tip", n), Region: r})
 		}
 		if thinWeb(g.Cutout, p) {
 			out = append(out, Issue{Level: Warning, Code: "web", Segment: n,
