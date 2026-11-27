@@ -54,6 +54,7 @@ The server has no authentication and binds to loopback by default.
 3. **Auto-fit** searches downward from the size that fills the inner art area for a size and position that can be laid out within it. It replaces your position and usually moves the drawing off centre; see [Why drawings move off centre](#why-drawings-move-off-centre). To go larger, see [Art in the rim band](#art-in-the-rim-band).
 4. **Lay out** keeps your position and chooses rotations and number placements. By default it then numbers the segments so that the numbers run clockwise around the rim, which reorders the list; a locked angle stays with its segment. **Reroll** tries another arrangement. Type an angle to lock a segment there. If there is no valid layout, see [When layout fails](#when-layout-fails).
 5. **Check** the disc view: step through the numbers and watch the drawing build up. **Remove disc** shows the result. With **Source art** on, the imported drawing is dark inside the pale cutouts, showing how much of each cutout is room for the pencil; turn it off to see the fully filled cutouts.
+   - **Turn a segment** by dragging its rim number or tick around the preview disc. Its cutouts, numbers and rim mark turn with it, and Esc cancels. Dropping it is the same as typing its angle (to 0.1°): it is locked there, no other segment turns, and with numbers in order around the disc the segments are renumbered to stay in order. Any angle is accepted; conflicts show in red and block export until repaired. While dragging, red arcs on the rim mark the angles likely to conflict. They are guidance only: they err on the side of caution, so a red angle may turn out fine, and they miss some problems, such as a disc held too weakly. A click, or a drop within 0.25° of where it started, does nothing.
 6. **Export STL.** **Save project** keeps everything in one JSON file. Files are named after the imported drawing: `cat.svg` gives `cat-doodle-disc.stl`, `cat-doodle-disc.svg` and the project `cat.json`.
 
 **Direction arrows** (Settings → Disc) help on busy discs: beside each rim number, an arrow points toward that segment's cutout number, one arrow per number. They are raised like the numbers, take extra room around the rim, and apply after **Lay out**.
@@ -64,7 +65,7 @@ Red issues block layout or export. Orange warnings mark places that will print b
 
 **Lay out** and **Reroll** report why, and still place every segment, as well as they can. The disc view shows that layout with the conflicts in red and the cutouts involved outlined; the list marks their numbers, and **Issues** names them. Click an issue to select its segments and turn the disc to the first. Export stays blocked. The layout and the reason are saved with the project, the reason until anything it concerned changes, and **Undo** returns to what was there before.
 
-Selected pieces stay selected, and the disc view stays on its segment, whatever numbers a layout, a typed angle or Undo gives them.
+Selected pieces stay selected, and the disc view stays on its segment, whatever numbers a layout, a typed or dragged angle or Undo gives them.
 
 "Least bad" means, in this order:
 
@@ -75,10 +76,10 @@ Selected pieces stay selected, and the disc view stays on its segment, whatever 
 
 On the test drawings all but one or two segments can be left alone. To repair the layout:
 
-- **Type an angle** for a segment in conflict. It is locked there, the other rotations stay, the numbers are placed again, and the conflicts update at once. With numbers in order around the disc, the segment may change its number. This also works on a valid layout.
+- **Drag the rim number** of a segment in conflict out of the red arcs, or **type an angle** for it. It is locked there, the other rotations stay, the numbers are placed again, and the conflicts update at once. With numbers in order around the disc, the segment may change its number. This also works on a valid layout. Where rim marks lie on each other, the one the disc view is stepped to is on top.
 - **Unlock** a segment, or lock others where they are, and **Lay out** or **Reroll** again.
 
-Locked angles are used exactly as typed. A valid layout with locks is never traded for a failed one, nor for smaller digits: **Lay out** keeps it, says so, and with every rotation locked changes nothing.
+Locked angles are used exactly as typed or dropped. A valid layout with locks is never traded for a failed one, nor for smaller digits: **Lay out** keeps it, says so, and with every rotation locked changes nothing.
 - **Cut**, merge, **Suppress**, move or resize, or change a setting. Each discards the layout, so lay out again.
 
 If the split itself rules a layout out (an island, a segment beyond the cutout limit, or one running into its own rim mark), a layout is shown too, but no layout can be valid until that fault is fixed in the drawing. **Issues** lists it once, and both the drawing and the disc view mark it. **Auto-fit** does not produce a failed layout; it leaves the drawing where it was.
@@ -228,7 +229,9 @@ The same project and seed give the same layout. With ordered numbers, the curren
 2. **Fit the rest.** Each remaining segment goes where its cutouts overlap the others least, keeping rim marks clear if anywhere allows.
 3. **Measure.** For the best few attempts, numbers are placed by exact distances, as far as possible without fault, and the verification errors decide. Where the search tried to shrink the digits, the layout uses the auto-shrink floor unless full-size digits do no more harm.
 
-It adds about one to four seconds to a failure, more with very many segments. Should its layout pass verification, which exact distances occasionally allow where the conservative raster did not, it counts as a success. A layout the search found but verification rejects is shown as it is. Typed angles use only step 3.
+It adds about one to four seconds to a failure, more with very many segments. Should its layout pass verification, which exact distances occasionally allow where the conservative raster did not, it counts as a success. A layout the search found but verification rejects is shown as it is. Typed and dragged angles use only step 3.
+
+**Red arcs.** When a drag starts, every angle step of the held segment is tested against the other segments where they are, on the search's rasters: cutouts and rim marks against each other, and whether every number beside a cutout still has a position. Numbers are not tested against each other, nor is the disc tested for holding together, and only conflicts that involve the held segment count. A segment past the cutout limit, or running into its own rim mark, is red all round. The drop is judged by exact distances alone.
 
 **Mesh.** Raised shapes never overlap cutouts, so the solid is assembled directly from 2D polygons without 3D boolean operations, and is checked to be closed before export.
 
@@ -254,7 +257,7 @@ LAYOUT_BENCH=1 go test -run LayoutBenchmark -timeout 60m -v ./internal/pipeline 
 - STL only, no 3MF or per-colour bodies.
 - Tongue warnings consider only tongues narrower than the min neck and wrapped by one connected cutout. Review the disc view.
 - Layout is a randomized search. "No layout found after N attempts" does not prove that none exists; "cannot both fit" and "no arrangement of angles fits" mean none does at the current size and cuts, to the resolution of the raster. Crowded drawings take several seconds.
-- The least bad layout is a heuristic too: another seed may leave fewer segments in the way. The rotations of a failed layout can only be typed; numbers cannot be moved by hand.
+- The least bad layout is a heuristic too: another seed may leave fewer segments in the way. Rotations can be dragged or typed; the numbers beside cutouts cannot be moved by hand.
 
 ## License
 

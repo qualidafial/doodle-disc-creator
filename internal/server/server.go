@@ -60,6 +60,7 @@ func New(defaults project.Params, loopback bool) http.Handler {
 		st.Adjust()
 		return nil, nil
 	}))
+	mux.HandleFunc("POST /api/clearance", s.clearance)
 	mux.HandleFunc("POST /api/export/stl", s.export("doodle-disc.stl", "model/stl", writeSTL))
 	mux.HandleFunc("POST /api/export/svg", s.export("doodle-disc.svg", "image/svg+xml", mesh.WriteSVG))
 	mux.HandleFunc("POST /api/coupon", s.coupon)

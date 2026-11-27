@@ -83,8 +83,7 @@ async function run(path, body, { remember = true, fresh = false } = {}) {
   try {
     adopt(await (await post(path, body)).json());
     render();
-    const failure = view.project.failure?.message;
-    say(failure ? `${failure} · ${summary()}` : summary(), Boolean(failure));
+    report();
     return true;
   } catch (err) {
     // A failed layout still comes with the best placement found.
@@ -120,6 +119,12 @@ function summary() {
   }
   if (view.importWarnings?.length) parts.push('import: ' + view.importWarnings.join('; '));
   return parts.join(' · ');
+}
+
+// report puts the state of the view, and why its layout failed, in the status.
+function report() {
+  const failure = view.project.failure?.message;
+  say(failure ? `${failure} · ${summary()}` : summary(), Boolean(failure));
 }
 
 // clearLayout drops placements that a geometry edit has made stale.
@@ -489,10 +494,16 @@ function drawDemand(demand) {
     + `Upright lines: the inner art area and the farthest a cutout may reach.${marks.length ? ' Grey: rim marks sharing their band with cutouts.' : ''}`;
 }
 
-let discGroup, drawnGroup, animation;
+let discGroup, drawnGroup, discBody, animation;
+
+const circlePath = (r) => `M${r} 0A${r} ${r} 0 1 0 ${-r} 0A${r} ${r} 0 1 0 ${r} 0Z`;
 
 function renderDisc() {
   const svg = $('disc');
+  // Redrawing the disc drops whatever was being dragged on it.
+  turning = null;
+  svg.classList.remove('turning');
+  $('discHelp').hidden = !view.placed;
   const g = scene(svg);
   const d = view.derived;
   const marker = view.project.params.markerDeg;
@@ -501,30 +512,36 @@ function renderDisc() {
   discGroup = el('g', {}, g);
   const segments = view.project.segments;
   if (view.placed) {
-    const r = d.radius;
-    const outline = `M${r} 0A${r} ${r} 0 1 0 ${-r} 0A${r} ${r} 0 1 0 ${r} 0Z`;
-    const turned = (i) => `rotate(${-segments[i].angle})`;
+    // Everything that turns with segment i carries data-segment, so that
+    // dragging it can move them all.
+    const turned = (i) => ({ transform: `rotate(${-segments[i].angle})`, 'data-segment': i });
     // Valid cutouts never overlap, so even-odd filling leaves them open. For a
     // layout that may overlap, the server merges them.
     const holes = view.holes ?? view.segments.map((s, i) => rotatePath(s.cutout, -segments[i].angle)).join('');
-    el('path', { d: outline + holes, class: 'discBody', 'fill-rule': 'evenodd' }, discGroup);
+    discBody = el('path', { d: circlePath(d.radius) + holes, class: 'discBody', 'fill-rule': 'evenodd' }, discGroup);
     view.segments.forEach((s, i) => {
-      el('path', { d: s.rim + s.numbers, class: 'raised', transform: turned(i) }, discGroup);
+      el('path', { d: s.rim + s.numbers, class: 'raised', ...turned(i) }, discGroup);
     });
     for (const i of conflicting()) {
-      el('path', { d: view.segments[i].cutout, class: 'conflictCut', transform: turned(i) }, discGroup);
+      el('path', { d: view.segments[i].cutout, class: 'conflictCut', ...turned(i) }, discGroup);
     }
     for (const issue of conflicts()) {
       if (!issue.disc) continue;
       const path = el('path', { d: issue.disc, class: 'conflict' }, discGroup);
+      path.dataset.faults = named(issue).map((n) => n - 1).join(' ');
       el('title', {}, path).textContent = issue.message;
     }
+    // Grips go on top, to take the pointer.
+    view.segments.forEach((_, i) => {
+      const grip = el('path', { d: gripPath(i), class: 'grip', 'data-grip': i, ...turned(i) }, discGroup);
+      el('title', {}, grip).textContent = `Drag to turn number ${i + 1}`;
+    });
   }
   const faults = view.placed ? conflicts() : [];
   const failure = view.project.failure?.message;
   // Another angle cannot mend a fault of the split.
   const advice = faults.some(ofLayout)
-    ? 'Type another angle, edit the split or lay out again.'
+    ? 'Drag a rim number or type another angle, edit the split or lay out again.'
     : 'Edit the split, or move or scale the drawing, then lay out again.';
   const note = [
     failure && `${failure[0].toUpperCase()}${failure.slice(1)}.`,
@@ -566,6 +583,9 @@ function showStep(animate) {
     }
   }
   $('step').textContent = `${step + 1} of ${view.segments.length}`;
+  // Where rim marks lie on each other, the one stepped to is the one to grab.
+  const grip = discGroup.querySelector(`.grip[data-grip="${step}"]`);
+  if (grip) discGroup.append(grip);
   const target = view.project.segments[step].angle;
   const from = shownAngle;
   const delta = ((((target - from) % 360) + 540) % 360) - 180;
@@ -578,6 +598,156 @@ function showStep(animate) {
   };
   frame(start);
 }
+
+// --- turning a segment by its rim mark -------------------------------------
+
+// A grip reaches this far, in mm along the rim, to each side of its tick: no
+// more than halfway to the next one, but always enough to be taken hold of.
+const gripReach = 5, gripLeast = 2;
+let turning = null; // the segment held by its rim mark
+
+const wrap = (deg) => ((deg % 360) + 360) % 360;
+// apart is the angle between two directions.
+const apart = (a, b) => Math.abs(wrap(a - b + 180) - 180);
+
+const polar = (r, deg) => `${r * Math.cos((deg * Math.PI) / 180)} ${r * Math.sin((deg * Math.PI) / 180)}`;
+
+// gripPath is the area that takes hold of segment i: the rim number band and the
+// tick, in the paper frame.
+function gripPath(i) {
+  const d = view.derived, segments = view.project.segments;
+  const marker = view.project.params.markerDeg;
+  const degrees = (mm) => (mm / d.radius) * (180 / Math.PI);
+  const nearest = Math.min(...segments.map((s, j) => (j === i ? 360 : apart(s.angle, segments[i].angle))));
+  const half = Math.max(degrees(gripLeast), Math.min(degrees(gripReach), nearest / 2));
+  const inner = d.bandInner - 1, outer = d.radius * 1.04;
+  return `M${polar(outer, marker - half)}A${outer} ${outer} 0 0 1 ${polar(outer, marker + half)}`
+    + `L${polar(inner, marker + half)}A${inner} ${inner} 0 0 0 ${polar(inner, marker - half)}Z`;
+}
+
+// discAngle is the direction of the pointer from the disc centre in the disc
+// frame, however far the preview has turned the disc.
+function discAngle(event) {
+  const p = new DOMPoint(event.clientX, event.clientY).matrixTransform(discGroup.getScreenCTM().inverse());
+  return (Math.atan2(p.y, p.x) * 180) / Math.PI;
+}
+
+// turnedTo is the rotation of the held segment with the pointer where it is, to
+// the tenth of a degree that the list shows. A segment's tick is at the marker
+// angle less its rotation.
+function turnedTo(event) {
+  const degrees = wrap(turning.from - (discAngle(event) - turning.grabbed));
+  return (Math.round(10 * degrees) % 3600) / 10;
+}
+
+const partsOf = (i) => discGroup.querySelectorAll(`[data-segment="${i}"]`);
+
+// openDisc redraws the cutouts as a mask, which lets one of them turn over the
+// others, and puts away the marks of conflicts that the turn will change.
+function openDisc(held) {
+  const r = view.derived.radius;
+  const mask = el('mask', { id: 'openings', maskUnits: 'userSpaceOnUse', x: -r, y: -r, width: 2 * r, height: 2 * r }, discGroup);
+  el('circle', { r, fill: '#fff' }, mask);
+  discGroup.querySelectorAll(`.conflictCut[data-segment="${held}"], .conflict[data-faults~="${held}"]`)
+    .forEach((e) => e.remove());
+  view.segments.forEach((s, i) => {
+    const attrs = { d: s.cutout, transform: `rotate(${-view.project.segments[i].angle})`, 'data-segment': i };
+    el('path', { ...attrs, fill: '#000', 'fill-rule': 'evenodd' }, mask);
+    el('path', { ...attrs, class: i === held ? 'opening held' : 'opening' }, discGroup);
+  });
+  discBody.setAttribute('d', circlePath(r));
+  discBody.setAttribute('mask', 'url(#openings)');
+}
+
+// drawArcs marks on the rim where the tick of the held segment is likely to
+// conflict.
+function drawArcs(clear) {
+  const r = view.derived.radius * 1.02, marker = view.project.params.markerDeg;
+  const first = clear.indexOf('1');
+  if (first < 0) return el('circle', { r, class: 'redArc' }, discGroup);
+  // Starting at a clear angle, no red run wraps around.
+  for (const run of (clear.slice(first) + clear.slice(0, first)).matchAll(/0+/g)) {
+    const from = ((first + run.index - 0.5) * 360) / clear.length;
+    const span = (run[0].length * 360) / clear.length;
+    el('path', {
+      d: `M${polar(r, marker - from - span)}A${r} ${r} 0 ${span > 180 ? 1 : 0} 1 ${polar(r, marker - from)}`,
+      class: 'redArc',
+    }, discGroup);
+  }
+}
+
+function showTurn() {
+  const { segment, angle, clear } = turning;
+  const red = clear?.[Math.round((angle / 360) * clear.length) % clear.length] === '0';
+  for (const e of partsOf(segment)) {
+    e.setAttribute('transform', `rotate(${-angle})`);
+    e.classList.toggle('red', red);
+  }
+  const state = !clear ? 'checking…' : red ? 'in the red, likely to conflict' : 'clear';
+  say(`Segment ${segment + 1} at ${angle}°: ${state}`, red);
+}
+
+// findClearance asks where the held segment can go. This only guides the drag:
+// wherever it is dropped, the layout is then checked.
+async function findClearance(held) {
+  try {
+    const { clear } = await (await post(`/api/clearance?segment=${held.segment}`, view.project)).json();
+    if (turning !== held) return;
+    held.clear = clear;
+    drawArcs(clear);
+    showTurn();
+  } catch (err) {
+    if (turning === held) say(err.message, true);
+  }
+}
+
+function cancelTurn() {
+  if (!turning) return;
+  renderDisc();
+  report();
+}
+
+$('disc').addEventListener('pointerdown', (e) => {
+  const { grip } = e.target.dataset;
+  if (grip === undefined || busy || e.button !== 0) return;
+  e.preventDefault();
+  cancelAnimationFrame(animation); // the disc must hold still under the pointer
+  $('disc').setPointerCapture(e.pointerId);
+  $('disc').classList.add('turning');
+  e.target.classList.add('held');
+  const segment = +grip, from = view.project.segments[segment].angle;
+  turning = { segment, from, angle: from, grabbed: discAngle(e), screen: { x: e.clientX, y: e.clientY } };
+});
+
+$('disc').addEventListener('pointermove', (e) => {
+  if (!turning) return;
+  if (!turning.moved) {
+    if (Math.hypot(e.clientX - turning.screen.x, e.clientY - turning.screen.y) <= 4) return;
+    turning.moved = true;
+    openDisc(turning.segment);
+    findClearance(turning);
+  }
+  turning.angle = turnedTo(e);
+  showTurn();
+});
+
+// Dropping a segment is the same as typing its angle.
+$('disc').addEventListener('pointerup', (e) => {
+  if (!turning || e.button !== 0) return;
+  const { segment, from, moved } = turning;
+  const angle = turnedTo(e);
+  if (!moved || busy || apart(angle, from) < 0.25) {
+    cancelTurn();
+    if (!moved) say('Drag a rim number around the disc to turn its segment.');
+    return;
+  }
+  turning = null;
+  $('disc').classList.remove('turning');
+  turn(segment, angle);
+});
+
+$('disc').addEventListener('pointercancel', cancelTurn);
+window.addEventListener('keydown', (e) => { if (e.key === 'Escape') cancelTurn(); });
 
 // --- settings -------------------------------------------------------------
 

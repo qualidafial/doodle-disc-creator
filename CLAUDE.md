@@ -38,9 +38,10 @@ Dependencies: `github.com/ctessum/go.clipper`, `github.com/rclancey/go-earcut`. 
 - Locked angles reach the output unrounded. In the solver, a locked item's `source`, rasters and number boxes are pre-turned by its off-grid remainder; use `angleAt`, not `angleOf`, for results.
 - `Project.Failure` is valid only for the `LayoutKey` stored with it. Anything new that a layout depends on belongs in that key.
 - In the UI, anything holding a segment number must follow it by anchors across a new view (`sameSegment`).
+- Dragging a rim mark and typing an angle are one operation (`turn` in `app.js`, `State.Adjust`). `layout.Clearance` only guides the drag; never refuse a drop on it. On the preview disc, everything that turns with a segment carries `data-segment`.
 - The raster in `layout/bitmap.go` must stay conservative; `layout.Verify` checks exact distances independently.
 - Raised features are one uniform stroke, a whole number of nozzle widths, with rounded ends.
-- Cutouts and cutout numbers reach at most `Derived().CutRadius`; past `ArtRadius` (`layout.inBand`) they must clear every rim mark. Apply rim tests only to such shapes, so that inner drawings lay out unchanged. Search, `measureLocked`, `arrange`, `Compromise` and `Verify` must agree.
+- Cutouts and cutout numbers reach at most `Derived().CutRadius`; past `ArtRadius` (`layout.inBand`) they must clear every rim mark. Apply rim tests only to such shapes, so that inner drawings lay out unchanged. Search, `measureLocked`, `arrange`, `Compromise`, `Clearance` and `Verify` must agree.
 - Meshes must pass `mesh.CheckClosed`. Do not move vertices between building walls and faces.
 - Cut anchors, segment anchors and suppressed parts are stored in source coordinates.
 - Suppressed (`Hidden`) pieces stay in `State.Pieces` but belong to no group. Anything placing art on the disc must work from groups.

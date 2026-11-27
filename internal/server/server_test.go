@@ -184,6 +184,24 @@ func TestFailedLayout(t *testing.T) {
 	}
 	check(failed)
 	check(ok("/api/view", failed.Project))
+	// A failed layout can be asked where a segment is free to go.
+	var turnable struct{ Clear string }
+	c := post("/api/clearance?segment=0", failed.Project)
+	decode(c.Body.Bytes(), &turnable)
+	if c.Code != http.StatusOK || len(turnable.Clear) != 768 || strings.Trim(turnable.Clear, "01") != "" || !strings.Contains(turnable.Clear, "1") {
+		t.Errorf("clearance: %d %s", c.Code, c.Body)
+	}
+	unplaced := *failed.Project
+	unplaced.Segments = slices.Clone(unplaced.Segments)
+	unplaced.Segments[2].Angle = nil
+	for path, want := range map[string]int{"/api/clearance?segment=x": 400, "/api/clearance?segment=3": 422} {
+		if w := post(path, failed.Project); w.Code != want {
+			t.Errorf("%s: %d %s", path, w.Code, w.Body)
+		}
+	}
+	if w := post("/api/clearance?segment=0", &unplaced); w.Code != http.StatusUnprocessableEntity {
+		t.Errorf("clearance without a layout: %d %s", w.Code, w.Body)
+	}
 	for _, path := range []string{"/api/export/stl", "/api/export/svg"} {
 		if w := post(path, failed.Project); w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), "cannot export") {
 			t.Errorf("%s: %d %s", path, w.Code, w.Body)

@@ -305,6 +305,189 @@ async function main({ cdp, evaluate, until, idle, text, count, click, expect, sh
   expect(angles.every((a, i) => i === 0 || a >= angles[i - 1]), `not numbered around the rim: ${angles}; status: ${numbered}`);
   await shoot('6-numbered');
 
+  // Rim marks drag with the mouse, turning and locking one segment. Watch what
+  // is asked.
+  await evaluate(`(() => {
+    const real = window.fetch;
+    window.asked = [];
+    window.fetch = async (url, options) => {
+      window.asked.push(url);
+      const res = await real(url, options);
+      if (url.startsWith('/api/clearance')) window.clearance = (await res.clone().json()).clear;
+      return res;
+    };
+  })()`);
+  const rotations = () => evaluate(`[...document.querySelectorAll('#segments li')].map((li) => ({
+    angle: +li.querySelector('input[type=number]').value, locked: li.querySelector('input[type=checkbox]').checked,
+  }))`);
+  const disabled = (id) => evaluate(`document.getElementById('${id}').disabled`);
+  // The segment the disc view is on, and the selection, by their pieces; and
+  // the numbers the list highlights.
+  const state = () => evaluate(`(() => {
+    const pieces = [...document.querySelectorAll('#drawing .piece')];
+    const ids = (wanted) => pieces.filter(wanted).map((p) => +p.dataset.piece).sort((a, b) => a - b).join();
+    const listed = [...document.querySelectorAll('#segments li')].flatMap((li, i) => (li.classList.contains('selected') ? ['Number ' + (i + 1)] : []));
+    // Zero while the disc view shows no layout.
+    const step = parseInt(document.getElementById('step').textContent, 10) || 0;
+    return {
+      step,
+      selected: ids((p) => p.classList.contains('selected')),
+      listed: ids((p) => listed.includes(p.textContent)),
+      shown: ids((p) => p.textContent === 'Number ' + step),
+      numbers: listed.join(),
+    };
+  })()`);
+  const pick = (i) => evaluate(`document.querySelectorAll('#segments li')[${i}].dispatchEvent(new MouseEvent('click', { bubbles: true }))`);
+  const angleApart = (a, b) => Math.abs((((a - b) % 360) + 540) % 360 - 180);
+  // Where the tick of segment i is on screen, or would be at a rotation of
+  // angle, however the preview disc is turned. The marker is at 12 o'clock.
+  const tickAt = (i, angle = null) => evaluate(`(() => {
+    const grip = document.querySelector('#disc .grip[data-grip="${i}"]');
+    const r = document.getElementById('disc').viewBox.baseVal.width / 2 / 1.04 - 1;
+    const angle = ${angle};
+    let m = grip.getScreenCTM(), p = new DOMPoint(0, r);
+    if (angle !== null) {
+      m = grip.parentNode.getScreenCTM();
+      const a = (90 - angle) * Math.PI / 180;
+      p = new DOMPoint(r * Math.cos(a), r * Math.sin(a));
+    }
+    const q = p.matrixTransform(m);
+    return { x: q.x, y: q.y };
+  })()`);
+  const gripUnder = (p) => evaluate(`(() => {
+    const e = document.elementFromPoint(${p.x}, ${p.y});
+    return [e.dataset.grip ?? null, getComputedStyle(e).cursor];
+  })()`);
+  // carry takes the rim mark of segment i to a rotation and waits to learn where
+  // it is clear, still holding it.
+  const carry = async (i, angle) => {
+    const from = await tickAt(i);
+    await evaluate('window.clearance = null');
+    await mouse('mousePressed', from.x, from.y);
+    const to = await tickAt(i, angle);
+    await mouse('mouseMoved', to.x, to.y);
+    await until('the clear angles', "window.clearance && !document.getElementById('status').textContent.includes('checking')");
+    return to;
+  };
+  const release = async (p) => { await mouse('mouseReleased', p.x, p.y); await until('the drop', idle); };
+  const escape = () => cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+  // The disc as drawn, but for the turn of the whole preview.
+  const picture = () => evaluate(`JSON.stringify([...document.querySelectorAll('#disc path, #disc circle, #disc mask')]
+    .filter((e) => !e.classList.contains('grip')).map((e) => [e.getAttribute('class'), e.getAttribute('d'), e.getAttribute('transform'), e.getAttribute('mask')]))
+    + document.getElementById('segments').innerHTML`);
+
+  {
+  // Select one segment and look at another, so that the preview disc is turned.
+  await pick(1);
+  await click('next');
+  await click('next');
+  await new Promise((r) => setTimeout(r, 500));
+  const laid = await rotations();
+  const view = await state();
+  expect((await text('status')).includes('laid out') || await count('#disc .conflict') === 0, 'not a valid layout');
+  expect(view.shown !== view.selected && laid.every((s) => !s.locked) && await count('#disc .grip') === laid.length, `before dragging: ${JSON.stringify(view)}`);
+
+  // Take a segment that is not on show to a clear place under another number.
+  const onShow = view.step - 1;
+  const rank = (i, angle) => laid.filter((s, j) => j !== i && s.angle < angle).length;
+  let held, goal, there;
+  for (let i = 0; i < laid.length && goal === undefined; i++) {
+    if (i === onShow) continue;
+    const grab = await tickAt(i);
+    await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: grab.x, y: grab.y });
+    const [grip, cursor] = await gripUnder(grab);
+    expect(grip === `${i}` && cursor === 'grab', `over tick ${i + 1}: grip ${grip}, cursor ${cursor}`);
+    // The grip is generous: well to the side of the tick still takes hold.
+    for (const side of [-1.8, 1.8]) {
+      expect((await gripUnder(await tickAt(i, laid[i].angle + side)))[0] === `${i}`, `grip ${i + 1} is too narrow`);
+    }
+    const still = await picture();
+    const nudge = await carry(i, laid[i].angle + 8);
+    const clear = await evaluate('window.clearance');
+    for (const run of clear.matchAll(/1{3,}/g)) {
+      const angle = (run.index + Math.floor(run[0].length / 2)) * 360 / clear.length;
+      if (rank(i, angle) !== i && angleApart(angle, laid[i].angle) > 15) {
+        [held, goal] = [i, angle];
+        break;
+      }
+    }
+    if (goal === undefined) {
+      await escape();
+      await release(nudge);
+      expect(await picture() === still, 'Escape did not cancel the drag');
+    }
+  }
+  expect(goal !== undefined, 'no segment has a clear place under another number');
+  there = await tickAt(held, goal);
+  await mouse('mouseMoved', there.x, there.y);
+  // The segment follows the pointer, and shows that it is clear there.
+  const live = await evaluate(`(() => {
+    const mark = document.querySelector('#disc .raised[data-segment="${held}"]');
+    return {
+      turn: -mark.getAttribute('transform').slice(7, -1), red: mark.classList.contains('red'),
+      cursor: getComputedStyle(document.getElementById('disc')).cursor,
+      arcs: document.querySelectorAll('#disc .redArc').length,
+    };
+  })()`);
+  expect(angleApart(live.turn, goal) < 1 &&!live.red && live.cursor === 'grabbing' && live.arcs > 0, `dragging to ${goal}: ${JSON.stringify(live)}`);
+  // Angles are to the tenth of a degree.
+  expect(/^Segment \d+ at \d+(\.\d)?°: clear$/.test(await text('status')), `status: ${await text('status')}`);
+  expect(await evaluate("!window.asked.includes('/api/adjust')"), 'dropped before release');
+  await shoot('6b-dragging-rim');
+  let since = Date.now();
+  await release(there);
+  console.log(`rim drop took ${Date.now() - since} ms`);
+  // It is locked there and renumbered; the view stays where it was.
+  const turned = await rotations();
+  const now = turned.findIndex((s) => s.locked);
+  expect(now === rank(held, goal) && now !== held, `segment ${held + 1} became ${now + 1}, want ${rank(held, goal) + 1}`);
+  expect(angleApart(turned[now].angle, goal) < 1 &&turned.filter((s) => s.locked).length === 1, `dropped at ${JSON.stringify(turned[now])}, want ${goal}`);
+  expect(turned.every((s, i) => i === 0 || s.angle >= turned[i - 1].angle), `not numbered around the rim: ${JSON.stringify(turned)}`);
+  const others = (all, skip) => `${all.filter((_, i) => i !== skip).map((s) => s.angle)}`;
+  expect(others(turned, now) === others(laid, held), `other rotations changed: ${others(laid, held)} -> ${others(turned, now)}`);
+  const stayed = await state();
+  expect(stayed.shown === view.shown && stayed.selected === view.selected && stayed.listed === view.selected,
+    `view or selection moved: ${JSON.stringify([view, stayed])}`);
+  expect((await text('status')).includes(`is now number ${now + 1}`), `status: ${await text('status')}`);
+  expect(await count('#disc .conflict') === 0 && !await disabled('exportStl'), `a clear angle conflicts: ${await text('issues')}`);
+  await shoot('6c-dropped');
+
+  // Onto another segment's mark it goes all the same, with its conflicts shown.
+  // Dragged while on show, the view stays with it.
+  await pick(now);
+  await new Promise((r) => setTimeout(r, 100));
+  const onto = turned[(now + 3) % turned.length].angle;
+  const over = await carry(now, onto);
+  expect(await count('#disc .raised.red') === 1 && await evaluate("document.getElementById('status').classList.contains('error')"), `not marked red: ${await text('status')}`);
+  await shoot('6d-red');
+  since = Date.now();
+  await release(over);
+  const clash = await rotations();
+  const at3 = (await state()).step - 1;
+  expect(clash[at3].locked && angleApart(clash[at3].angle, onto) < 1,`the view did not follow: ${JSON.stringify(clash[at3])}, want ${onto}`);
+  const shownAt = await evaluate("+document.querySelector('#disc .raised').parentNode.getAttribute('transform').slice(7, -1)");
+  expect(angleApart(shownAt, clash[at3].angle) < 0.1,`the disc shows ${shownAt}, want ${clash[at3].angle}`);
+  expect(await count('#disc .conflict') > 0 && await count('#segments li.conflict') > 1 && await disabled('exportStl'), `no conflict shown: ${await text('issues')}`);
+  expect(await count('#disc .redArc, #disc mask, #disc .opening') === 0, 'drag marks remain');
+  await shoot('6e-conflict');
+  // Dragged back, it is repaired.
+  await release(await carry(at3, turned[now].angle));
+  expect(await count('#disc .conflict, #segments li.conflict') === 0 && !await disabled('exportStl'), `not repaired: ${await text('issues')}`);
+
+  // A click changes nothing, nor does a drag that ends where it began.
+  const settledAt = await rotations();
+  await evaluate('window.asked = []');
+  await press(await tickAt(0));
+  const home = await tickAt(1);
+  await carry(1, settledAt[1].angle + 20);
+  await mouse('mouseMoved', home.x, home.y);
+  await release(home);
+  expect(await evaluate("!window.asked.includes('/api/adjust')") && JSON.stringify(await rotations()) === JSON.stringify(settledAt), 'an idle drag turned a segment');
+  // Undo reverses each drop.
+  for (let i = 0; i < 3; i++) await click('undo');
+  expect(JSON.stringify(await rotations()) === JSON.stringify(laid), `undo did not reverse the drags: ${JSON.stringify(await rotations())}`);
+  }
+
   // Clearing leaves one number per shape; closed loops then need manual cuts.
   await click('clearSplits');
   const shapes = (svg.match(/<circle /g).length) + [...svg.matchAll(/ d="([^"]*)"/g)]
@@ -365,10 +548,6 @@ async function main({ cdp, evaluate, until, idle, text, count, click, expect, sh
     })()`);
     await settled();
   };
-  const rotations = () => evaluate(`[...document.querySelectorAll('#segments li')].map((li) => ({
-    angle: +li.querySelector('input[type=number]').value, locked: li.querySelector('input[type=checkbox]').checked,
-  }))`);
-  const disabled = (id) => evaluate(`document.getElementById('${id}').disabled`);
   const failing = async (what) => {
     expect(await count('#disc .conflict') > 0 && await count('#disc .conflictCut') === 2, `${what}: conflicts are not highlighted`);
     expect(await count('#disc .raised') === 3, `${what}: not every segment is placed`);
@@ -423,6 +602,19 @@ async function main({ cdp, evaluate, until, idle, text, count, click, expect, sh
   const taken = [placed[stay].angle, (placed[third].angle + 180) % 360].sort((a, b) => a - b);
   const gaps = [[taken[1] - taken[0], taken[0]], [360 - taken[1] + taken[0], taken[1]]].sort((a, b) => b[0] - a[0]);
   const free = Math.round(gaps[0][1] + gaps[0][0] / 2) % 360;
+  // Dragging it there repairs it too. The marks of the pair lie on each other,
+  // and the one stepped to is on top.
+  await pick(go);
+  await new Promise((r) => setTimeout(r, 500));
+  expect((await gripUnder(await tickAt(go)))[0] === `${go}`, 'the segment stepped to cannot be grabbed');
+  const clearThere = await carry(go, free);
+  expect((await text('status')).endsWith(': clear') && await count('#disc .redArc') > 0, `dragging out of a failed layout: ${await text('status')}`);
+  await shoot('10b-repair-dragging');
+  await release(clearThere);
+  await repaired(`dragged to ${free}`);
+  expect((await rotations()).some((r) => r.locked && angleApart(r.angle, free) < 1), `not locked at ${free}`);
+  await click('undo');
+  await failing('the drag undone');
   await type(go, free);
   await repaired(`turned to ${free}`);
   expect(!(await text('status')).includes('collide'), `the old reason remains: ${await text('status')}`);
@@ -466,20 +658,6 @@ async function main({ cdp, evaluate, until, idle, text, count, click, expect, sh
 
   // Whatever number it gets, a selected segment stays selected, in the drawing
   // and the list, and the disc view stays on the segment it shows.
-  const state = () => evaluate(`(() => {
-    const pieces = [...document.querySelectorAll('#drawing .piece')];
-    const ids = (wanted) => pieces.filter(wanted).map((p) => +p.dataset.piece).sort((a, b) => a - b).join();
-    const listed = [...document.querySelectorAll('#segments li')].flatMap((li, i) => (li.classList.contains('selected') ? ['Number ' + (i + 1)] : []));
-    // Zero while the disc view shows no layout.
-    const step = parseInt(document.getElementById('step').textContent, 10) || 0;
-    return {
-      step,
-      selected: ids((p) => p.classList.contains('selected')),
-      listed: ids((p) => listed.includes(p.textContent)),
-      shown: ids((p) => p.textContent === 'Number ' + step),
-      numbers: listed.join(),
-    };
-  })()`);
   // follows runs an action and reports whether the selection was renumbered.
   const follows = async (what, action) => {
     const was = await state();
@@ -492,7 +670,6 @@ async function main({ cdp, evaluate, until, idle, text, count, click, expect, sh
     else expect(is.shown === is.selected, `${what}: the disc view shows ${is.shown}, selected are ${is.selected}`);
     return is.numbers !== was.numbers;
   };
-  const pick = (i) => evaluate(`document.querySelectorAll('#segments li')[${i}].dispatchEvent(new MouseEvent('click', { bubbles: true }))`);
   await click('undo');
   await pick(0);
   expect(await follows('a failed layout', () => click('layout')), 'laying out did not renumber the selection');

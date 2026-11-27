@@ -70,6 +70,19 @@ svg * { vector-effect: non-scaling-stroke; }
 .conflict { fill: #e00; fill-opacity: .6; stroke: #e00; stroke-width: 2; }
 .conflictCut { fill: none; stroke: #e00; stroke-width: 1.5; pointer-events: none; }
 #discNote { color: var(--error); margin: 4px 0; }
+/* Unseen until pointed at: the area that drags a segment by its rim mark. */
+.grip { fill: var(--accent); fill-opacity: 0; cursor: grab; }
+.grip:hover { fill-opacity: .3; }
+#disc.turning, #disc.turning .grip { cursor: grabbing; }
+#disc.turning .grip { fill-opacity: 0; }
+#disc.turning .grip.held { fill-opacity: .3; }
+#disc.turning .grip.held.red { fill: var(--error); fill-opacity: .45; }
+/* Shown while a segment is held: the cutouts, and where it is likely to conflict. */
+.opening { fill: none; stroke: #333; pointer-events: none; }
+.opening.held { stroke: var(--accent); stroke-width: 2; }
+.opening.held.red { stroke: var(--error); }
+.raised.red { fill: var(--error); }
+.redArc { fill: none; stroke: var(--error); stroke-width: 4; pointer-events: none; }
 #segments li.conflict .num { color: var(--error); }
 #demand { width: 100%; height: 60px; background: var(--panel); border: 1px solid var(--line); }
 #demand rect { fill: var(--accent); }
