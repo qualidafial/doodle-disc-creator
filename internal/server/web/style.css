@@ -90,7 +90,8 @@ svg * { vector-effect: non-scaling-stroke; }
 #demand line { stroke: var(--muted); stroke-dasharray: 3 3; }
 #demand line.bound { stroke-dasharray: none; }
 #demand rect.marks { fill: var(--muted); }
-#segments { list-style: none; margin: 0; padding: 0; }
+/* Shift-click picks numbers, so it must not also select the list's text. */
+#segments { list-style: none; margin: 0; padding: 0; user-select: none; }
 #segments li { display: flex; align-items: center; gap: 5px; padding: 3px; border: 1px solid transparent; border-radius: 4px; cursor: grab; }
 #segments li[draggable=false] { cursor: pointer; }
 #segments li.selected { border-color: var(--accent); }

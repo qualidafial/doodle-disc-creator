@@ -120,7 +120,8 @@ async function open(work, { width, height, shots }) {
     mkdirSync(shots, { recursive: true });
     writeFileSync(join(shots, `${name}.png`), await capture());
   };
-  const mouse = (type, x, y) => cdp.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1 });
+  // mouse sends a left button event; modifiers is the CDP bit set, 8 for Shift.
+  const mouse = (type, x, y, modifiers = 0) => cdp.send('Input.dispatchMouseEvent', { type, x, y, modifiers, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1 });
   // importSvg imports a drawing from testdata/ and returns its source.
   const importSvg = async (name) => {
     const svg = readFileSync(join(root, 'testdata', name), 'utf8');

@@ -171,7 +171,6 @@ async function main({ cdp, evaluate, until, idle, text, count, click, expect, sh
   for (let i = 0; i < 3; i++) await click('undo');
   expect(await count('#drawing .handle') === 0 && await count('#drawing .piece') === pieces, 'undo did not restore the drawing');
 
-  // Select two pieces and merge them.
   await evaluate("document.querySelector('input[value=select]').click()");
 
   // Shift-drag selects by box: left to right what it encloses, right to left
@@ -247,6 +246,31 @@ async function main({ cdp, evaluate, until, idle, text, count, click, expect, sh
   await wheel(middleOfSmall, 900);
   await until('zooming out in select mode', `Math.abs(document.getElementById('drawing').viewBox.baseVal.width - ${full.width}) < 1e-3`);
 
+  // Shift-clicking a number adds it to the selection without selecting the
+  // list's text.
+  const textSelected = () => evaluate('String(getSelection())');
+  for (const [row, modifiers] of [[1, 0], [3, 8]]) {
+    const p = await middleOf(`#segments li:nth-child(${row}) .num`);
+    await mouse('mousePressed', p.x, p.y, modifiers);
+    // The click redraws the list, so stray selection shows only while held.
+    const stray = await textSelected();
+    await mouse('mouseReleased', p.x, p.y, modifiers);
+    expect(stray === '', `clicking number ${row} selected text: ${JSON.stringify(stray)}`);
+  }
+  expect(await count('#segments li.selected') === 2, 'Shift-click did not add to the selection');
+  // Text in the angle inputs can still be selected and typed over.
+  const angle = "document.querySelector('#segments li:nth-child(2) input')";
+  await evaluate(`${angle}.value = '123'`);
+  const field = await middleOf('#segments li:nth-child(2) input');
+  await dragTo({ x: field.left + 4, y: field.y }, { x: field.left + 44, y: field.y });
+  expect(await textSelected() === '123', `dragging across an angle selected ${JSON.stringify(await textSelected())}`);
+  await cdp.send('Input.dispatchKeyEvent', { type: 'char', text: '7' });
+  await evaluate(`${angle}.blur()`);
+  await settled();
+  expect(await evaluate(`${angle}.value`) === '7', 'typing did not replace the angle');
+  await click('undo');
+
+  // Select two pieces and merge them.
   const numbers = await count('#segments li');
   await evaluate("document.querySelectorAll('#segments li')[0].dispatchEvent(new MouseEvent('click', { bubbles: true }))");
   await evaluate("document.querySelectorAll('#segments li')[1].dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: true }))");
