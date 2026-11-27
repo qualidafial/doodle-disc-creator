@@ -436,12 +436,34 @@ function renderSegments() {
       step = i;
       render();
     };
-    li.ondragstart = (e) => e.dataTransfer.setData('text/plain', i);
-    li.ondragover = (e) => e.preventDefault();
-    li.ondrop = (e) => { e.preventDefault(); reorder(+e.dataTransfer.getData('text/plain'), i); };
+    // Text dragged out of an angle input is not a row: only a row's own drag
+    // carries rowType, and only that is taken.
+    li.ondragstart = (e) => { if (e.target === li) e.dataTransfer.setData(rowType, i); };
+    li.ondragover = (e) => { if (e.dataTransfer.types.includes(rowType)) e.preventDefault(); };
+    li.ondrop = (e) => {
+      if (!e.dataTransfer.types.includes(rowType)) return;
+      e.preventDefault();
+      reorder(+e.dataTransfer.getData(rowType), i);
+    };
     list.append(li);
   });
 }
+
+const rowType = 'application/x-doodledisc-row';
+
+// A row cannot be dragged by its controls, so that dragging across an angle
+// selects its text. The row is draggable again once the pointer is let go,
+// wherever that is, or at the next press should the release go unreported.
+$('segments').addEventListener('pointerdown', (e) => {
+  const row = e.target.closest('input,button')?.closest('li');
+  if (!row?.draggable) return;
+  row.draggable = false;
+  const done = new AbortController();
+  const restore = () => { row.draggable = true; done.abort(); };
+  for (const type of ['pointerup', 'pointercancel', 'pointerdown']) {
+    window.addEventListener(type, restore, { capture: true, signal: done.signal });
+  }
+});
 
 function reorder(from, to) {
   if (from === to || to < 0 || to >= view.project.segments.length) return;

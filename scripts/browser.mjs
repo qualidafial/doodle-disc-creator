@@ -44,6 +44,7 @@ async function connect(url) {
   let id = 0;
   const waiting = new Map();
   const errors = [];
+  const handlers = new Map();
   ws.onmessage = ({ data }) => {
     const msg = JSON.parse(data);
     if (msg.id) {
@@ -55,6 +56,7 @@ async function connect(url) {
     if (msg.method === 'Runtime.consoleAPICalled' && msg.params.type === 'error') errors.push(msg.params.args.map((a) => a.value ?? a.description).join(' '));
     // Accept the confirmation dialogs the UI raises.
     if (msg.method === 'Page.javascriptDialogOpening') send('Page.handleJavaScriptDialog', { accept: true });
+    handlers.get(msg.method)?.(msg.params);
   };
   let session;
   function send(method, params = {}, sessionId = session) {
@@ -63,7 +65,9 @@ async function connect(url) {
       ws.send(JSON.stringify({ id, method, params, sessionId }));
     });
   }
-  return { send, errors, attach: (s) => { session = s; }, close: () => ws.close() };
+  // on sets the one handler of an event.
+  const on = (method, handler) => handlers.set(method, handler);
+  return { send, on, errors, attach: (s) => { session = s; }, close: () => ws.close() };
 }
 
 // open serves a fresh build of the app, opens it in a page of the given size and

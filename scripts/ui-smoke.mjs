@@ -270,6 +270,87 @@ async function main({ cdp, evaluate, until, idle, text, count, click, expect, sh
   expect(await evaluate(`${angle}.value`) === '7', 'typing did not replace the angle');
   await click('undo');
 
+  // In the user's own order, rows drag to reorder them, but not by their
+  // controls.
+  {
+  await evaluate("document.getElementById('p-numbersInOrder').click()");
+  await until('the draggable rows', `${idle} && document.querySelector('#segments li').draggable`);
+  const rows = await count('#segments li');
+  // A locked angle tells the second row apart, and enables its checkbox.
+  await evaluate(`${angle}.value = '22'; ${angle}.dispatchEvent(new Event('change'))`);
+  await settled();
+  const placeOfMarked = () => evaluate("[...document.querySelectorAll('#segments input[type=number]')].findIndex((i) => i.value === '22') + 1");
+  // Intercepted drags are dropped by hand. The page counts them as they start.
+  let carried;
+  cdp.on('Input.dragIntercepted', ({ data }) => { carried = data; });
+  await cdp.send('Input.setInterceptDrags', { enabled: true });
+  await evaluate("window.dragStarts = 0; window.addEventListener('dragstart', () => dragStarts++, true)");
+  // haul drags with the mouse, drops whatever that picks up, and reports
+  // whether it picked up anything.
+  const haul = async (from, to) => {
+    carried = undefined;
+    const earlier = await evaluate('dragStarts');
+    await mouse('mousePressed', from.x, from.y);
+    await mouse('mouseMoved', (from.x + to.x) / 2, (from.y + to.y) / 2);
+    await mouse('mouseMoved', to.x, to.y);
+    const started = await evaluate('dragStarts') > earlier;
+    if (started) {
+      for (let i = 0; i < 50 && !carried; i++) await new Promise((r) => setTimeout(r, 100));
+      expect(carried, 'the drag was not intercepted');
+      for (const type of ['dragEnter', 'dragOver', 'drop']) await cdp.send('Input.dispatchDragEvent', { type, x: to.x, y: to.y, data: carried });
+    }
+    await mouse('mouseReleased', to.x, to.y);
+    await settled();
+    return started;
+  };
+  const restored = async (what) => expect(await count('#segments li[draggable=true]') === rows, `${what}: a row is no longer draggable`);
+  const elsewhere = await middleOf('#segments li:nth-child(4) .num');
+  const outside = await middleOf('#drawing');
+  for (const control of ['input[type=number]', 'input[type=checkbox]', 'button:nth-of-type(1)', 'button:nth-of-type(2)']) {
+    for (const to of [elsewhere, outside]) {
+      // Drop any selection, which would be dragged as text.
+      await evaluate(`${angle}.blur(); ${angle}.value = '0'; ${angle}.value = '22'`);
+      const started = await haul(await middleOf(`#segments li:nth-child(2) ${control}`), to);
+      expect(!started && await placeOfMarked() === 2, `dragging from ${control} dragged the row`);
+      await restored(`after dragging from ${control}`);
+    }
+  }
+  // A press that outlives its row leaves the new rows draggable.
+  const held = await middleOf('#segments li:nth-child(2) input');
+  await mouse('mousePressed', held.x, held.y);
+  await evaluate("document.querySelectorAll('#segments li')[3].click()");
+  await mouse('mouseReleased', held.x, held.y);
+  await restored('after the list was redrawn');
+  await evaluate(`${angle}.blur(); ${angle}.value = '123'`);
+  const text2 = await middleOf('#segments li:nth-child(2) input');
+  const across = [{ x: text2.left + 4, y: text2.y }, { x: text2.left + 44, y: text2.y }];
+  expect(!await haul(...across) && await textSelected() === '123', `dragging across a draggable row's angle selected ${JSON.stringify(await textSelected())}`);
+  await cdp.send('Input.dispatchKeyEvent', { type: 'char', text: '7' });
+  await evaluate(`${angle}.blur()`);
+  await settled();
+  expect(await evaluate(`${angle}.value`) === '7', 'typing did not replace the angle of a draggable row');
+  await click('undo');
+  // Selected text can be dragged out, but is not taken for a row: read as one,
+  // this would move the fourth.
+  await evaluate(`${angle}.value = '3.000000'`);
+  await haul(...across);
+  expect(await haul({ x: text2.left + 14, y: text2.y }, elsewhere), 'the selected text was not dragged');
+  expect(await evaluate(`${angle}.value`) === '3.000000', 'dropping text on a row reordered the list');
+  await restored('after dragging text');
+  await evaluate(`${angle}.blur(); ${angle}.value = '22'`);
+  // Anywhere else, a row drags.
+  for (const part of ['.num', '.swatch']) {
+    const started = await haul(await middleOf(`#segments li:nth-child(2) ${part}`), elsewhere);
+    expect(started && await placeOfMarked() === 4, `dragging ${part} left the row at ${await placeOfMarked()}`);
+    await restored(`after dragging ${part}`);
+    await click('undo');
+  }
+  await cdp.send('Input.setInterceptDrags', { enabled: false });
+  await click('undo');
+  await click('undo');
+  expect(await count('#segments li[draggable=true]') === 0, 'undo did not restore numbering around the disc');
+  }
+
   // Select two pieces and merge them.
   const numbers = await count('#segments li');
   await evaluate("document.querySelectorAll('#segments li')[0].dispatchEvent(new MouseEvent('click', { bubbles: true }))");
