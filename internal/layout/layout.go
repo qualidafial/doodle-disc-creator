@@ -52,6 +52,10 @@ type Demand struct {
 	Fill []float64 `json:"fill"`
 	Peak float64   `json:"peak"`
 	At   float64   `json:"at"` // radius of the peak
+	// Marks is the further fraction that rim marks take at the radii where
+	// cutouts reach into their band, and is nil if none do. It is not part of
+	// Peak.
+	Marks []float64 `json:"marks,omitempty"`
 }
 
 // Failure explains why no layout was found.
@@ -113,12 +117,25 @@ func MeasureDemand(cutouts []geom.Region, p project.Params) Demand {
 			d.Peak, d.At = d.Fill[r], (float64(r)+0.5)*g.dr
 		}
 	}
+	if slices.ContainsFunc(cutouts, func(c geom.Region) bool { return inBand(c, p) }) {
+		d.Marks = make([]float64, g.rows)
+		first := int(p.Derived().ArtRadius / g.dr)
+		for i, c := range cutouts {
+			m := g.raster(rimBoxes(i+1, len(c.Polygons()), p), -g.dr/2)
+			for k, r := range m.rows {
+				if r >= first && total[r] > 0 {
+					d.Marks[r] += float64(mask{data: m.data[k*g.words : (k+1)*g.words]}.count()) / float64(g.bins)
+				}
+			}
+		}
+	}
 	return d
 }
 
 type labelMasks struct {
 	candidate
 	raw, gap, amb mask
+	band          bool // reaches into the rim band
 }
 
 type itemData struct {
@@ -128,10 +145,16 @@ type itemData struct {
 	source    geom.Region
 	cut, web  mask
 	rim, rimG mask
-	parts     [][]labelMasks
-	shift     int      // locked shift, or -1
-	lock      *float64 // locked angle, in [0, 360)
-	weight    int
+	// For the rim band: whether the cutout reaches into it and, if so, the
+	// cutout padded by the number gap; and, if any cutout does, the area this
+	// segment's rim mark may cover, plain and padded.
+	band        bool
+	cutN        mask
+	mark, markN mask
+	parts       [][]labelMasks
+	shift       int      // locked shift, or -1
+	lock        *float64 // locked angle, in [0, 360)
+	weight      int
 	// first is the index of each part's first candidate among all candidates,
 	// and firstPart that of the first part among all parts.
 	first     []int
@@ -139,22 +162,25 @@ type itemData struct {
 }
 
 type occupancy struct {
-	cut, labelGap bitmap
+	cut, labelGap, marks bitmap
 }
 
 func (g grid) newOccupancy() *occupancy {
-	return &occupancy{g.newBitmap(), g.newBitmap()}
+	return &occupancy{g.newBitmap(), g.newBitmap(), g.newBitmap()}
 }
 
 func (o *occupancy) reset() {
 	clear(o.cut)
 	clear(o.labelGap)
+	clear(o.marks)
 }
 
 type solver struct {
 	g     grid
 	p     project.Params
 	items []itemData
+	// band is set when some cutout reaches into the rim band.
+	band bool
 	// Totals over all items, and the pairwise collision tables.
 	candidates, parts int
 	pair              [][]angles // [i][j]: rotations of j relative to i that collide
@@ -162,7 +188,8 @@ type solver struct {
 }
 
 func (s *solver) labelFits(o *occupancy, c *labelMasks, sh int) bool {
-	return !s.g.hits(o.labelGap, c.raw, sh) && !s.g.hits(o.cut, c.amb, sh)
+	return !s.g.hits(o.labelGap, c.raw, sh) && !s.g.hits(o.cut, c.amb, sh) &&
+		!(c.band && s.g.hits(o.marks, c.gap, sh))
 }
 
 func (s *solver) binDist(a, b int) int {
@@ -210,6 +237,7 @@ func (s *solver) polish(a *attempt) float64 {
 					other := &s.items[j]
 					if j != i {
 						s.g.add(o.cut, other.cut, a.shifts[j])
+						s.g.add(o.marks, other.mark, a.shifts[j])
 					}
 					for m, c := range a.labels[j] {
 						switch {
@@ -350,6 +378,7 @@ func room(i, n int, p project.Params) int {
 // perCutout number positions beside each cutout.
 func newSolver(items []Item, p project.Params, perCutout int) *solver {
 	s := &solver{g: newGrid(p), p: p, items: make([]itemData, len(items))}
+	s.band = slices.ContainsFunc(items, func(it Item) bool { return inBand(it.Cutout, p) })
 	var wg sync.WaitGroup
 	limit := make(chan struct{}, runtime.NumCPU())
 	for i := range items {
@@ -374,15 +403,34 @@ func newSolver(items []Item, p project.Params, perCutout int) *solver {
 			d.cut, d.web = s.g.raster(d.source, 0), s.g.raster(d.source, p.MinWeb)
 			d.rim, d.rimG = s.g.raster(rim, 0), s.g.raster(rim, p.RimNumberGap)
 			d.weight = d.web.count()
+			// own is the room of this segment's rim mark, in the paper frame.
+			var own geom.Region
+			if s.band {
+				own = rimRoom(i, len(items), len(c.Polygons()), p)
+				mark := trim(own)
+				d.mark, d.markN = s.g.raster(mark, 0), s.g.raster(mark, p.NumberGap)
+				if d.band = inBand(c, p); d.band {
+					d.cutN = s.g.raster(d.source, p.NumberGap)
+				}
+			}
 			for _, part := range c.Polygons() {
+				all := candidates(n, part, c, p, false)
+				if d.band {
+					// A number stays clear of its own rim mark at any angle.
+					all = slices.DeleteFunc(all, func(k candidate) bool {
+						return inBand(k.box, p) && meetsRim(k.box, own, p)
+					})
+				}
 				var ms []labelMasks
-				for _, cand := range spread(candidates(n, part, c, p, false), perCutout) {
+				for _, cand := range spread(all, perCutout) {
+					band := d.band && inBand(cand.box, p)
 					cand.box = trim(cand.box)
 					ms = append(ms, labelMasks{
 						candidate: cand,
 						raw:       s.g.raster(cand.box, 0),
 						gap:       s.g.raster(cand.box, p.NumberGap),
 						amb:       s.g.raster(cand.box, math.Max(p.NumberGap, cand.dist+p.NumberMargin)),
+						band:      band,
 					})
 				}
 				d.parts = append(d.parts, ms)
@@ -417,11 +465,17 @@ func solve(items []Item, at []int, p project.Params, seed uint64, logf Logf) (*R
 		return nil, fail(0, "at radius %.1f mm the cutouts need %.0f%% of the circle; move or scale the drawing, or split segments",
 			demand.At, demand.Peak*100)
 	}
-	art := p.Derived().ArtRadius
+	reach := p.Derived().CutRadius
 	rimNeed := 0.0
 	for i, it := range items {
-		if r := it.Cutout.MaxRadius(); r > art+0.01 {
-			return nil, fail(name(i), "segment %d reaches radius %.1f mm, beyond the art radius %.1f mm", name(i), r, art)
+		if r := it.Cutout.MaxRadius(); r > reach+0.01 {
+			return nil, fail(name(i), "segment %d reaches radius %.1f mm, beyond the %.1f mm that cutouts may reach", name(i), r, reach)
+		}
+		if _, never := alwaysOwnRim(it.Cutout, i, len(items), p); never {
+			return nil, fail(name(i), ownRimMessage, name(i))
+		}
+		if inBand(it.Cutout, p) && meetsRim(it.Cutout, rimRoom(i, len(items), len(it.Cutout.Polygons()), p), p) {
+			return nil, fail(name(i), ownRoomMessage, name(i))
 		}
 		b := rimBoxes(room(i, len(items), p), len(it.Cutout.Polygons()), p).Rotate(-textRotation(p)).Bounds()
 		rimNeed += (b.Size().X + p.RimNumberGap) / p.Derived().DigitsOuter

@@ -17,7 +17,7 @@ import (
 type Params struct {
 	DiscDiameter float64 `json:"discDiameter" group:"Disc" label:"Diameter" unit:"mm" default:"120" min:"20" max:"500"`
 	Thickness    float64 `json:"thickness" group:"Disc" label:"Base thickness (cutout layer)" unit:"mm" default:"1.0" min:"0.2" max:"10"`
-	RimReserve   float64 `json:"rimReserve" group:"Disc" label:"Rim numbers: distance inside disc edge" unit:"mm" default:"3" min:"0" max:"50"`
+	RimReserve   float64 `json:"rimReserve" group:"Disc" label:"Rim numbers and cutouts: distance inside disc edge" unit:"mm" default:"3" min:"0" max:"50"`
 	MarkerDeg    float64 `json:"markerDeg" group:"Disc" label:"Frame marker angle (CCW from 3 o'clock)" unit:"deg" default:"90" min:"-360" max:"360"`
 	// DirectionArrows adds, beside each rim number, an arrow pointing at its
 	// cutout number.
@@ -40,8 +40,8 @@ type Params struct {
 	MinNeck      float64 `json:"minNeck" group:"Spacing" label:"Min neck (tongue width limit)" unit:"mm" default:"3" min:"0" max:"20"`
 	NumberGap    float64 `json:"numberGap" group:"Spacing" label:"Min gap around numbers" unit:"mm" default:"0.8" min:"0.1" max:"10"`
 	RimNumberGap float64 `json:"rimNumberGap" group:"Spacing" label:"Min gap between rim numbers" unit:"mm" default:"1.5" min:"0.1" max:"20"`
-	ArtMargin    float64 `json:"artMargin" group:"Spacing" label:"Gap between art area and rim numbers" unit:"mm" default:"1" min:"0" max:"20"`
-	MaxArtRadius float64 `json:"maxArtRadius" group:"Spacing" label:"Max art radius (0 = derived)" unit:"mm" default:"0" min:"0" max:"250"`
+	ArtMargin    float64 `json:"artMargin" group:"Spacing" label:"Gap between auto-fit area and rim numbers" unit:"mm" default:"1" min:"0" max:"20"`
+	MaxArtRadius float64 `json:"maxArtRadius" group:"Spacing" label:"Max art radius (0 = up to the rim reserve)" unit:"mm" default:"0" min:"0" max:"250"`
 
 	MinDigitHeight    float64 `json:"minDigitHeight" group:"Printer" label:"Smallest printable digit height" unit:"mm" default:"4" min:"0.5" max:"30"`
 	ShrinkDigitHeight float64 `json:"shrinkDigitHeight" group:"Numbers" label:"Smallest digit height when crowded (auto-shrink floor)" unit:"mm" default:"3.5" min:"0.5" max:"30"`
@@ -159,9 +159,14 @@ type Layout struct {
 	Radius      float64 `json:"radius"`      // disc
 	DigitsOuter float64 `json:"digitsOuter"` // top of rim digits
 	BandInner   float64 `json:"bandInner"`   // bottom of rim underline
-	ArtRadius   float64 `json:"artRadius"`   // cutouts and their numbers stay inside
-	StrokeGrow  float64 `json:"strokeGrow"`  // slot growth beyond each side of a stroke
-	FillGrow    float64 `json:"fillGrow"`    // opening growth beyond a filled shape
+	// ArtRadius bounds the inner art area, which import and auto-fit keep to.
+	// Nothing inside it can meet a rim mark.
+	ArtRadius float64 `json:"artRadius"`
+	// CutRadius is as far as any cutout or cutout number may reach. Between the
+	// two radii they must keep clear of the rim marks.
+	CutRadius  float64 `json:"cutRadius"`
+	StrokeGrow float64 `json:"strokeGrow"` // slot growth beyond each side of a stroke
+	FillGrow   float64 `json:"fillGrow"`   // opening growth beyond a filled shape
 }
 
 // Stroke is the width of every raised line: a whole number of nozzle widths.
@@ -200,8 +205,12 @@ func (p Params) Derived() Layout {
 	l.DigitsOuter = l.Radius - math.Max(p.RimReserve, p.TickLength+p.TickGap)
 	l.BandInner = l.DigitsOuter - p.RimDigitHeight - p.UnderlineGap - p.Stroke()
 	l.ArtRadius = l.BandInner - p.ArtMargin
+	// Cutouts may use the rim number band between the marks. The strip outside
+	// the rim reserve stays clear for the frame, and a web remains at the disc
+	// edge (decision 0024). A maximum art radius, when set, limits everything.
+	l.CutRadius = math.Max(l.ArtRadius, l.Radius-math.Max(p.RimReserve, p.MinWeb))
 	if p.MaxArtRadius > 0 {
-		l.ArtRadius = p.MaxArtRadius
+		l.ArtRadius, l.CutRadius = p.MaxArtRadius, p.MaxArtRadius
 	}
 	l.StrokeGrow = p.PenAllowance/2 + p.PrintComp
 	l.FillGrow = p.FillAllowance/2 + p.PrintComp

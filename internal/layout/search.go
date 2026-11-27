@@ -71,11 +71,18 @@ func (s *solver) prepare() {
 					for x := range cut {
 						cut[x] |= rim[x]
 					}
+					for x, word := range s.intoMarks(i, j, tmp) {
+						cut[x] |= word
+					}
 					s.pair[i][j], s.pair[j][i] = cut, cut.mirrored()
 				}
 				for k, cands := range b.parts {
 					for c := range cands {
-						s.g.addForbidden(s.nearSet(i, b.first[k]+c), a.cut, cands[c].amb, tmp)
+						near := s.nearSet(i, b.first[k]+c)
+						s.g.addForbidden(near, a.cut, cands[c].amb, tmp)
+						if cands[c].band {
+							s.g.addForbidden(near, a.mark, cands[c].gap, tmp)
+						}
 					}
 				}
 			}
@@ -97,6 +104,22 @@ func (s *solver) prepare() {
 	}
 }
 
+// intoMarks is the rotations of segment j relative to i at which the cutouts of
+// either come too close to the rim mark of the other.
+func (s *solver) intoMarks(i, j int, tmp angles) angles {
+	a, b := &s.items[i], &s.items[j]
+	out := make(angles, s.g.words)
+	if a.band {
+		copy(out, s.collisions(a.cutN, b.mark, b.markN, a.cut, tmp))
+	}
+	if b.band {
+		for x, word := range s.collisions(a.markN, b.cut, b.cutN, a.mark, tmp) {
+			out[x] |= word
+		}
+	}
+	return out
+}
+
 // measureLocked settles by exact distances, as Verify measures them, how locked
 // segments bear on each other. They cannot move, and the raster errs on the side
 // of caution, so it alone could rule out an arrangement that is valid.
@@ -115,17 +138,25 @@ func (s *solver) measureLocked() {
 			}
 			offset := (b.shift - a.shift + s.g.bins) % s.g.bins
 			other := float64(b.shift) * s.g.binDeg()
-			if j > i && s.pair[i][j].has(offset) &&
-				geom.Distance(cut, b.source.Rotate(other)) >= s.p.MinWeb-tol &&
-				geom.Distance(s.rimOf(i), s.rimOf(j)) >= s.p.RimNumberGap-tol {
-				s.pair[i][j].unset(offset)
-				s.pair[j][i].unset((s.g.bins - offset) % s.g.bins)
+			if j > i && s.pair[i][j].has(offset) {
+				theirs := b.source.Rotate(other)
+				if geom.Distance(cut, theirs) >= s.p.MinWeb-tol &&
+					geom.Distance(s.rimOf(i), s.rimOf(j)) >= s.p.RimNumberGap-tol &&
+					!(a.band && meetsRim(cut, s.markOf(j), s.p)) &&
+					!(b.band && meetsRim(theirs, s.markOf(i), s.p)) {
+					s.pair[i][j].unset(offset)
+					s.pair[j][i].unset((s.g.bins - offset) % s.g.bins)
+				}
 			}
 			for k, cands := range b.parts {
 				for c := range cands {
 					near := s.nearSet(i, b.first[k]+c)
+					if !near.has(offset) {
+						continue
+					}
+					box := cands[c].box.Rotate(other)
 					need := math.Max(s.p.NumberGap, cands[c].dist+s.p.NumberMargin)
-					if near.has(offset) && geom.Distance(cands[c].box.Rotate(other), cut) >= need-tol {
+					if geom.Distance(box, cut) >= need-tol && !(cands[c].band && meetsRim(box, s.markOf(i), s.p)) {
 						near.unset(offset)
 					}
 				}
@@ -139,6 +170,12 @@ func (s *solver) rimOf(i int) geom.Region {
 	it := &s.items[i]
 	parts := len(it.source.Polygons())
 	return rimBoxes(room(i, len(s.items), s.p), parts, s.p).Rotate(-*it.lock)
+}
+
+// markOf is rimOf for the rim band: the area its mark may cover.
+func (s *solver) markOf(i int) geom.Region {
+	it := &s.items[i]
+	return rimRoom(i, len(s.items), len(it.source.Polygons()), s.p).Rotate(-*it.lock)
 }
 
 // keepNumbered removes from open the offsets of segment j relative to i at which

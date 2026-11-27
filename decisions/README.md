@@ -22,3 +22,4 @@
 - 0020 — Strokes and fills have separate pen allowances (1.5 and 0.5 mm diameter): a stroke needs a channel a blunt pencil fits into, a fill only room to reach its edges. The stroke one keeps the name `penAllowance` so saved projects still load (Supersedes part of 0003)
 - 0021 — Released under the MIT license, which both dependencies (go.clipper: BSL-1.0; go-earcut: ISC) are compatible with; published as a casual personal project with no promise to accept or review contributions
 - 0022 — [A failed layout is stored and shown with its conflicts, chosen for the fewest segments in the way, then clear rim numbers, then the least overlapping area; typed angles keep the layout so it can be repaired](0022-failed-layouts.md)
+- 0024 — [Cutouts and their numbers may use the rim number band, up to the rim number distance inside the disc edge, keeping clear of every rim mark; import and auto-fit still keep to the inner art area (Extends 0012 and 0022)](0024-rim-band-art.md)

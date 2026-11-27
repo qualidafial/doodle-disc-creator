@@ -286,7 +286,11 @@ function renderDrawing() {
   const g = scene(svg);
   const d = view.derived;
   el('circle', { r: d.radius, class: 'outline' }, g);
-  el('circle', { r: d.artRadius, class: 'guide' }, g);
+  const guide = (r, name, title) => el('title', {}, el('circle', { r, class: name }, g)).textContent = title;
+  guide(d.artRadius, 'guide', 'Inner art area: Auto-fit stays inside it');
+  if (d.cutRadius > d.artRadius) {
+    guide(d.cutRadius, 'guide limit', 'As far as cutouts may reach; outside the inner area they must miss the rim marks');
+  }
   el('circle', { r: 0.6, class: 'guide' }, g);
   // The disc and guides stay put; only the artwork moves in Move mode.
   const art = el('g', { class: 'art' }, g);
@@ -460,13 +464,26 @@ function renderIssues() {
 function drawDemand(demand) {
   const svg = $('demand');
   svg.replaceChildren();
-  const n = demand.fill.length, top = Math.max(1.1, demand.peak);
+  const n = demand.fill.length;
+  const marks = demand.marks ?? [];
+  const top = Math.max(1.1, demand.peak, ...marks.map((v, i) => v + demand.fill[i]));
+  const bar = (i, from, v, name) => el('rect', {
+    x: (200 * i) / n, y: 50 - (50 * (from + v)) / top, width: 200 / n, height: (50 * v) / top, class: name,
+  }, svg);
   demand.fill.forEach((v, i) => {
-    el('rect', { x: (200 * i) / n, y: 50 - (50 * v) / top, width: 200 / n, height: (50 * v) / top, class: v > 1 ? 'over' : '' }, svg);
+    bar(i, 0, v, v > 1 ? 'over' : '');
+    if (marks[i]) bar(i, v, marks[i], 'marks');
   });
   el('line', { x1: 0, x2: 200, y1: 50 - 50 / top, y2: 50 - 50 / top }, svg);
+  // Upright lines bound the inner art area and the cutouts.
+  const { artRadius, cutRadius } = view.derived;
+  for (const r of new Set([artRadius, cutRadius])) {
+    const x = (200 * r) / (n * demand.step);
+    el('line', { x1: x, x2: x, y1: 0, y2: 50, class: 'bound' }, svg);
+  }
   $('demandText').textContent =
-    `Peak ${(100 * demand.peak).toFixed(0)}% at radius ${demand.at.toFixed(1)} mm. Centre on the left; 100% (dashed) cannot be exceeded.`;
+    `Peak ${(100 * demand.peak).toFixed(0)}% at radius ${demand.at.toFixed(1)} mm. Centre on the left; 100% (dashed) cannot be exceeded. `
+    + `Upright lines: the inner art area and the farthest a cutout may reach.${marks.length ? ' Grey: rim marks sharing their band with cutouts.' : ''}`;
 }
 
 let discGroup, drawnGroup, animation;

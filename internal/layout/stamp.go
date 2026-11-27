@@ -85,15 +85,20 @@ type candidate struct {
 }
 
 // candidates rings one cutout polygon with positions for number n that keep
-// clear of the whole segment. With loose set, it keeps every position, valid or
-// not, for use where there is no valid one.
+// clear of the whole segment. They stay inside the inner art area unless the
+// cutout itself reaches into the rim band; rim marks are not considered here.
+// With loose set, it keeps every position, valid or not, for use where there is
+// no valid one.
 func candidates(n int, part geom.Polygon, whole geom.Region, p project.Params, loose bool) []candidate {
 	s := font.StyleFor(p, p.CutoutDigitHeight)
 	w, h := s.Size(n)
 	box := s.Box(n)
 	rot := textRotation(p)
-	art := p.Derived().ArtRadius
 	own := part.Region()
+	limit := p.Derived().ArtRadius
+	if inBand(own, p) {
+		limit = p.Derived().CutRadius
+	}
 	near := math.Min(p.NumberMaxDist, p.NumberGap+0.05)
 	far := math.Min(p.NumberMaxDist-0.05, p.NumberGap+1.2)
 	dists := []float64{near}
@@ -123,11 +128,11 @@ func candidates(n int, part geom.Polygon, whole geom.Region, p project.Params, l
 				ext := math.Abs(local.X)*w/2 + math.Abs(local.Y)*h/2
 				for _, d := range dists {
 					at := q.Add(normal.Mul(d + ext))
-					if !loose && at.Len()+math.Min(w, h)/2 > art {
+					if !loose && at.Len()+math.Min(w, h)/2 > limit {
 						continue
 					}
 					lb := place(box, at, p)
-					if !loose && lb.MaxRadius() > art {
+					if !loose && lb.MaxRadius() > limit {
 						continue
 					}
 					dist := geom.Distance(lb, own)

@@ -2,6 +2,7 @@ package layout
 
 import (
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 
@@ -33,7 +34,7 @@ func Verify(items []Item, pl []Placement, p project.Params) []segment.Issue {
 		labels   []geom.Region
 		own      []float64
 	}
-	art := p.Derived().ArtRadius
+	reach := p.Derived().CutRadius
 	ps := make([]placed, len(items))
 	for i, it := range items {
 		n := i + 1
@@ -45,9 +46,9 @@ func Verify(items []Item, pl []Placement, p project.Params) []segment.Issue {
 		turn := -pl[i].Angle
 		ps[i].cut = it.Cutout.Rotate(turn)
 		ps[i].rim = rimBoxes(n, len(parts), p).Rotate(turn)
-		if r := it.Cutout.MaxRadius(); r > art+tol {
-			bad(n, 0, "outside", geom.Difference(ps[i].cut, geom.Region{geom.Circle(geom.Pt{}, art, 360)}),
-				"segment %d reaches beyond the art radius", n)
+		if r := it.Cutout.MaxRadius(); r > reach+tol {
+			bad(n, 0, "outside", geom.Difference(ps[i].cut, geom.Region{geom.Circle(geom.Pt{}, reach, 360)}),
+				"segment %d reaches beyond the %.1f mm that cutouts may reach", n, reach)
 		}
 		for k, at := range pl[i].Labels {
 			cand := CutoutNumberBox(n, at, p)
@@ -56,8 +57,8 @@ func Verify(items []Item, pl []Placement, p project.Params) []segment.Issue {
 			if d < p.NumberGap-tol || d > p.NumberMaxDist+tol || geom.Distance(cand, it.Cutout) < p.NumberGap-tol {
 				bad(n, 0, "number-own", turned, "number %d is badly placed beside its cutout", n)
 			}
-			if cand.MaxRadius() > art+tol {
-				bad(n, 0, "number-outside", turned, "number %d reaches beyond the art radius", n)
+			if cand.MaxRadius() > reach+tol {
+				bad(n, 0, "number-outside", turned, "number %d reaches beyond the %.1f mm that numbers may reach", n, reach)
 			}
 			ps[i].labels = append(ps[i].labels, turned)
 			ps[i].own = append(ps[i].own, d)
@@ -66,6 +67,37 @@ func Verify(items []Item, pl []Placement, p project.Params) []segment.Issue {
 			for b := range a {
 				if geom.Distance(ps[i].labels[a], ps[i].labels[b]) < p.NumberGap-tol {
 					bad(n, 0, "number-number", geom.Union(ps[i].labels[a], ps[i].labels[b]), "numbers of segment %d collide", n)
+				}
+			}
+		}
+	}
+	// Cutouts and their numbers keep clear of every rim mark, their own
+	// segment's included. Whatever ends nearer the centre than the number gap
+	// from the innermost mark cannot be too close to any.
+	marksFrom := math.Inf(1)
+	for i := range ps {
+		marksFrom = math.Min(marksFrom, innermost(ps[i].rim))
+	}
+	inReach := func(r geom.Region) bool { return r.MaxRadius()+p.NumberGap-tol > marksFrom }
+	crowded := func(shape, mark geom.Region) geom.Region {
+		return geom.Intersect(geom.Offset(shape, p.NumberGap/2), geom.Offset(mark, p.NumberGap/2))
+	}
+	for i, a := range ps {
+		for j, b := range ps {
+			if inReach(a.cut) && meetsRim(a.cut, b.rim, p) {
+				if i == j {
+					bad(i+1, 0, "rim-cut", crowded(a.cut, b.rim), "segment %d runs into its own rim mark; cut it there", i+1)
+				} else {
+					bad(i+1, j+1, "rim-cut", crowded(a.cut, b.rim), "cutout %d runs into rim mark %d", i+1, j+1)
+				}
+			}
+			for _, l := range a.labels {
+				if inReach(l) && meetsRim(l, b.rim, p) {
+					other := j + 1
+					if i == j {
+						other = 0
+					}
+					bad(i+1, other, "rim-number", geom.Union(l, crowded(l, b.rim)), "number %d is too close to rim mark %d", i+1, j+1)
 				}
 			}
 		}

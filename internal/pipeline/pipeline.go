@@ -59,7 +59,7 @@ func (s *State) derive() {
 	s.Pieces = segment.Pieces(s.Elements, p)
 	p.Hidden = segment.HiddenParts(s.Pieces, p.Transform)
 	p.Segments, s.Groups = segment.Assign(s.Pieces, p.Segments, p.Transform)
-	s.Issues = segment.Check(s.Groups, p.Params)
+	s.Issues = s.check()
 	// The reason a layout failed goes once anything it concerned changes.
 	if p.Failure != nil && p.Failure.Layout != p.LayoutKey() {
 		p.Failure = nil
@@ -293,9 +293,21 @@ func (s *State) failed(cause error) error {
 	return &LayoutError{cause}
 }
 
+// check validates the segments, without regard to any layout.
+func (s *State) check() []segment.Issue {
+	p := s.Project.Params
+	out := segment.Check(s.Groups, p)
+	// A segment that runs into its own rim mark even with the smallest digits
+	// allowed fits nowhere.
+	if shrink := p.ShrinkHeights(); len(shrink) > 0 {
+		p = p.WithDigitHeight(shrink[len(shrink)-1])
+	}
+	return append(out, layout.CheckRim(s.items(false), p)...)
+}
+
 // blocked reports a fault of the segments themselves that rules out any layout.
 func (s *State) blocked() error {
-	for _, i := range segment.Check(s.Groups, s.Project.Params) {
+	for _, i := range s.check() {
 		if i.Level == segment.Error {
 			return fmt.Errorf("fix this before laying out: %s", i.Message)
 		}

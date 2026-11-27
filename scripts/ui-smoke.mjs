@@ -532,6 +532,41 @@ async function main({ cdp, evaluate, until, idle, text, count, click, expect, sh
   expect(await count('#segments li.conflict') === 1 && await count('#disc .conflict') === 1, 'the weak part is not marked');
   await shoot('14-weak');
 
+  // Art sized into the rim band lays out, clear of the rim marks.
+  await evaluate("document.querySelector('input[value=select]').click()");
+  await choose('importSvg', '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><g fill="none" stroke="black">'
+    + '<path d="M20 40V60"/><path d="M23 40V60"/><path d="M80 40V60"/></g></svg>', 'sides.svg');
+  await until('the side lines', `${idle} && document.querySelectorAll('#segments li').length === 3`);
+  expect(await count('#drawing .guide.limit') === 1 && await count('#demand line.bound') === 2, 'the rim band is not marked');
+  expect(await count('#demand rect.marks') === 0, 'rim marks charted for inner art');
+  const transform = (name) => evaluate(`+document.querySelector('[data-t=${name}]').value`);
+  const setTransform = async (name, value) => {
+    await evaluate(`(() => {
+      const input = document.querySelector('[data-t=${name}]');
+      input.value = '${value}';
+      input.dispatchEvent(new Event('change'));
+    })()`);
+    await settled();
+  };
+  // Enlarge about the disc centre.
+  const was = { scale: await transform('scale'), dx: await transform('dx'), dy: await transform('dy') };
+  for (const [name, v] of Object.entries(was)) await setTransform(name, v * 1.1);
+  expect(await count('#issues li.error') === 0 && await count('#demand rect.marks') > 0, `issues: ${await text('issues')}`);
+  await click('layout');
+  expect((await text('status')).includes('laid out') && !await disabled('exportStl'), `rim art: ${await text('status')}`);
+  await shoot('15-rim-art');
+  // Turned to the marker, it runs into its own rim mark whatever the angle.
+  await setTransform('dx', -was.dy * 1.1);
+  await setTransform('dy', was.dx * 1.1);
+  await setTransform('rotateDeg', 90);
+  const own = await text('issues');
+  expect(/runs into its own rim number, tick or arrow/.test(own) && /add a cut/.test(own), `issues: ${own}`);
+  expect(await count('#drawing .issue.error') > 0, 'the overlap is not shown in the drawing');
+  await click('layout');
+  expect((await text('status')).includes('fix this before laying out') && await disabled('exportStl'), `own rim: ${await text('status')}`);
+  expect(await count('#segments li.conflict') > 0, 'the segment at fault is not marked');
+  await shoot('16-own-rim');
+
   expect(cdp.errors.length === 0, `script errors:\n${cdp.errors.join('\n')}`);
   console.log('UI smoke test passed');
 }

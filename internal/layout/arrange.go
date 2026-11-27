@@ -102,7 +102,15 @@ func arrange(items []Item, angles []float64, prefer [][]geom.Pt, longest int, p 
 			slots = append(slots, &slot{item: i, part: k, chosen: -1})
 		}
 	}
-	art := p.Derived().ArtRadius
+	reach := p.Derived().CutRadius
+	// The rim marks as numbered, in the disc frame, and how near the centre
+	// they come. Nothing inside that need be measured against them.
+	marks := make([]geom.Region, n)
+	marksFrom := math.Inf(1)
+	for i, it := range items {
+		marks[i] = rimBoxes(numbers[i], len(it.Cutout.Polygons()), p).Rotate(-angles[i])
+		marksFrom = math.Min(marksFrom, innermost(marks[i]))
+	}
 	var wg sync.WaitGroup
 	limit := make(chan struct{}, runtime.NumCPU())
 	for _, sl := range slots {
@@ -120,8 +128,15 @@ func arrange(items []Item, angles []float64, prefer [][]geom.Pt, longest int, p 
 				s := spot{at: at, box: turned, bounds: turned.Bounds(), preferred: preferred}
 				dist := geom.Distance(box, own)
 				if dist < p.NumberGap-slack || dist > p.NumberMaxDist+slack ||
-					geom.Distance(box, whole) < p.NumberGap-slack || box.MaxRadius() > art+slack {
+					geom.Distance(box, whole) < p.NumberGap-slack || box.MaxRadius() > reach+slack {
 					s.fault += faultOwn
+				}
+				if box.MaxRadius()+p.NumberGap > marksFrom {
+					for _, mark := range marks {
+						if geom.Distance(turned, mark) < p.NumberGap-slack {
+							s.fault += faultCollision
+						}
+					}
 				}
 				need := math.Max(p.NumberGap, dist+p.NumberMargin)
 				// Cutouts farther than this make no difference.
@@ -245,7 +260,8 @@ type Damage struct {
 	// such that every problem involves one of them. Changing those is the least
 	// an operator has to do.
 	Segments int
-	// Rims counts the pairs of rim numbers too close to tell apart.
+	// Rims counts the places where a rim mark is crowded: by another mark, a
+	// cutout or a cutout number.
 	Rims int
 	// Area is the disc area, in mm², where cutouts come closer than the web.
 	Area float64
@@ -272,7 +288,7 @@ func Assess(issues []segment.Issue) Damage {
 		switch i.Code {
 		case "web":
 			d.Area += i.Disc.Area()
-		case "rim":
+		case "rim", "rim-cut", "rim-number":
 			d.Rims++
 		}
 		switch {

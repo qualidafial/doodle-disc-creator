@@ -37,6 +37,7 @@ h3 { font-size: 12px; margin: 10px 0 4px; }
 svg * { vector-effect: non-scaling-stroke; }
 .outline { fill: var(--paper); stroke: var(--line); }
 .guide { fill: none; stroke: #999; stroke-dasharray: 3 3; }
+.guide.limit { stroke-dasharray: 1 4; }
 .piece:not(.source) { fill-opacity: .55; stroke-width: 1; }
 .piece.selected { fill-opacity: .9; stroke: #000; stroke-width: 2.5; }
 .piece.suppressed:not(.source) { fill-opacity: .12; stroke-dasharray: 3 3; }
@@ -74,6 +75,8 @@ svg * { vector-effect: non-scaling-stroke; }
 #demand rect { fill: var(--accent); }
 #demand rect.over { fill: var(--error); }
 #demand line { stroke: var(--muted); stroke-dasharray: 3 3; }
+#demand line.bound { stroke-dasharray: none; }
+#demand rect.marks { fill: var(--muted); }
 #segments { list-style: none; margin: 0; padding: 0; }
 #segments li { display: flex; align-items: center; gap: 5px; padding: 3px; border: 1px solid transparent; border-radius: 4px; cursor: grab; }
 #segments li[draggable=false] { cursor: pointer; }

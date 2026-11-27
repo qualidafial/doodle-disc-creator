@@ -5,7 +5,7 @@
 **Least bad**, compared in order on exact measurements:
 
 1. fewest segments in the way: a set, chosen greedily, that every verification error involves (a disc held too weakly counts as one more);
-2. fewest pairs of rim numbers too close, as both numbers become unreadable;
+2. fewest places where a rim mark is crowded (by another mark, or since 0024 a cutout or cutout number), as it becomes unreadable;
 3. least disc area where cutouts are closer than the min web;
 4. fewest errors.
 

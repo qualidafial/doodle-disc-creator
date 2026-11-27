@@ -42,7 +42,7 @@ const (
 	// conflictCharge, in mm², is added to the overlap of any two segments that
 	// do not fit, so that those without overlapping cutouts count too.
 	conflictCharge = 4.0
-	// rimCharge, far beyond any overlap, is added where rim numbers collide.
+	// rimCharge, far beyond any overlap, is added where a rim mark is crowded.
 	rimCharge = 1e5
 	// restPasses is how often each segment left out is moved again.
 	restPasses = 4
@@ -156,7 +156,7 @@ func Compromise(items []Item, p project.Params, seed uint64, logf Logf) (*Result
 // conflictCosts gives, for every pair of segments and every rotation of the
 // second relative to the first, how badly they conflict: zero where they fit,
 // and otherwise a charge plus the area where their cutouts are too close, and
-// much more where their rim numbers are.
+// much more where one's rim mark is crowded by the other's mark or cutouts.
 func (s *solver) conflictCosts() [][][]float32 {
 	n, w := len(s.items), s.g.words
 	half := make([]mask, n)
@@ -180,6 +180,10 @@ func (s *solver) conflictCosts() [][][]float32 {
 				there, back := make([]float32, s.g.bins), make([]float32, s.g.bins)
 				a, b := half[i], half[j]
 				rims := s.collisions(s.items[i].rimG, s.items[j].rim, s.items[j].rimG, s.items[i].rim, tmp)
+				// A cutout in a rim mark spoils it just the same.
+				for x, word := range s.intoMarks(i, j, tmp) {
+					rims[x] |= word
+				}
 				for d := range s.g.bins {
 					if !s.pair[i][j].has(d) {
 						continue

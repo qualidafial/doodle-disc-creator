@@ -39,6 +39,7 @@ Dependencies: `github.com/ctessum/go.clipper`, `github.com/rclancey/go-earcut`. 
 - In the UI, anything holding a segment number must follow it by anchors across a new view (`sameSegment`).
 - The raster in `layout/bitmap.go` must stay conservative; `layout.Verify` checks exact distances independently.
 - Raised features are one uniform stroke, a whole number of nozzle widths, with rounded ends.
+- Cutouts and cutout numbers reach at most `Derived().CutRadius`; past `ArtRadius` (`layout.inBand`) they must clear every rim mark. Apply rim tests only to such shapes, so that inner drawings lay out unchanged. Search, `measureLocked`, `arrange`, `Compromise` and `Verify` must agree.
 - Meshes must pass `mesh.CheckClosed`. Do not move vertices between building walls and faces.
 - Cut anchors, segment anchors and suppressed parts are stored in source coordinates.
 - Suppressed (`Hidden`) pieces stay in `State.Pieces` but belong to no group. Anything placing art on the disc must work from groups.

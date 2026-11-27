@@ -47,7 +47,7 @@ func thinWeb(cutout geom.Region, p project.Params) bool {
 // Check validates each segment on its own.
 func Check(groups []Group, p project.Params) []Issue {
 	var out []Issue
-	art := p.Derived().ArtRadius
+	reach := p.Derived().CutRadius
 	for i, g := range groups {
 		n := i + 1
 		var holes geom.Region
@@ -68,9 +68,9 @@ func Check(groups []Group, p project.Params) []Issue {
 			out = append(out, Issue{Level: Warning, Code: "web", Segment: n,
 				Message: fmt.Sprintf("segment %d has cutouts less than %g mm apart", n, p.MinWeb)})
 		}
-		if r := g.Cutout.MaxRadius(); r > art+0.01 {
+		if r := g.Cutout.MaxRadius(); r > reach+0.01 {
 			out = append(out, Issue{Level: Error, Code: "outside", Segment: n,
-				Message: fmt.Sprintf("segment %d reaches radius %.1f mm, beyond the art radius %.1f mm", n, r, art)})
+				Message: fmt.Sprintf("segment %d reaches radius %.1f mm, beyond the %.1f mm that cutouts may reach", n, r, reach)})
 		}
 	}
 	return out

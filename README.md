@@ -40,7 +40,7 @@ The server has no authentication and binds to loopback by default.
 
 ## Workflow
 
-1. **Import SVG.** The drawing is centred, scaled to the art area and split automatically.
+1. **Import SVG.** The drawing is centred, scaled to the inner art area and split automatically.
 2. **Edit the split** in the drawing view.
    - *Cut* mode: click a line to cut it, or drag across lines and filled shapes to cut everything crossed; click a cut to remove it. A closed line needs two cuts to come apart. Drag a cut point to slide it along its line, or either end of a cut across a filled shape to re-aim it. This mode shows the artwork as imported, at its own stroke widths; the other modes show the cutouts. Scroll to zoom in for precise cuts (up to 20×), middle-drag or Shift-drag to pan, and scroll all the way out to reset.
    - *Select* mode: pick pieces, then **Merge selected** (one number) or **Separate**. Click toggles a piece; clicking empty space clears the selection. Shift-drag a box to add every piece in it: dragged left to right (solid box) it takes pieces wholly inside, right to left (dashed box) any piece it touches. Pieces are judged by their cutouts, as drawn. Scroll to zoom and middle-drag to pan; the view is shared with Cut mode.
@@ -51,7 +51,7 @@ The server has no authentication and binds to loopback by default.
 
    ![Cut mode: the sailboat's lines coloured by number, with a round cut point wherever a line is split, beside the list of 12 numbers](docs/images/split.png)
 
-3. **Auto-fit** searches downward from the size that fills the art area for a size and position that can be laid out. It replaces your position and usually moves the drawing off centre; see [Why drawings move off centre](#why-drawings-move-off-centre).
+3. **Auto-fit** searches downward from the size that fills the inner art area for a size and position that can be laid out within it. It replaces your position and usually moves the drawing off centre; see [Why drawings move off centre](#why-drawings-move-off-centre). To go larger, see [Art in the rim band](#art-in-the-rim-band).
 4. **Lay out** keeps your position and chooses rotations and number placements. By default it then numbers the segments so that the numbers run clockwise around the rim, which reorders the list; a locked angle stays with its segment. **Reroll** tries another arrangement. Type an angle to lock a segment there. If there is no valid layout, see [When layout fails](#when-layout-fails).
 5. **Check** the disc view: step through the numbers and watch the drawing build up. **Remove disc** shows the result. With **Source art** on, the imported drawing is dark inside the pale cutouts, showing how much of each cutout is room for the pencil; turn it off to see the fully filled cutouts.
 6. **Export STL.** **Save project** keeps everything in one JSON file. Files are named after the imported drawing: `cat.svg` gives `cat-doodle-disc.stl`, `cat-doodle-disc.svg` and the project `cat.json`.
@@ -69,7 +69,7 @@ Selected pieces stay selected, and the disc view stays on its segment, whatever 
 "Least bad" means, in this order:
 
 1. the fewest segments in the way: changing those alone would clear every conflict;
-2. the fewest pairs of rim numbers too close to each other;
+2. the fewest places where a rim mark is crowded by another mark, a cutout or a cutout number;
 3. the least disc area where cutouts come closer than the min web;
 4. the fewest problems in all, which includes numbers without a clear position.
 
@@ -81,7 +81,20 @@ On the test drawings all but one or two segments can be left alone. To repair th
 Locked angles are used exactly as typed. A valid layout with locks is never traded for a failed one, nor for smaller digits: **Lay out** keeps it, says so, and with every rotation locked changes nothing.
 - **Cut**, merge, **Suppress**, move or resize, or change a setting. Each discards the layout, so lay out again.
 
-If the split itself rules a layout out (an island, or a segment beyond the art radius), a layout is shown too, but that fault has to be fixed in the drawing. **Auto-fit** does not produce a failed layout; it leaves the drawing where it was.
+If the split itself rules a layout out (an island, a segment beyond the cutout limit, or one running into its own rim mark), a layout is shown too, but that fault has to be fixed in the drawing. **Auto-fit** does not produce a failed layout; it leaves the drawing where it was.
+
+### Art in the rim band
+
+The drawing view shows two circles. The inner, dashed one bounds the **inner art area** (radius 50.7 mm on the default disc), which import and Auto-fit keep to. The outer, dotted one is the **cutout limit** (57 mm): the rim number distance inside the disc edge, or the min web if that is larger. Move or enlarge the drawing past the inner circle and **Lay out** uses the band between them.
+
+- Cutouts there, and their numbers, stay the number gap (0.8 mm) clear of every segment's rim mark: number, underline, tick and arrows. This rules out the rotations that would bring another segment's mark onto them, so layouts get harder the more of the band is used.
+- A segment's own rim mark turns with it. A cutout that runs into it, near the frame marker on the paper, fits at no angle: **Issues** names the segment and the drawing marks the spot. Add a cut there, or move or scale the drawing. With numbers in order around the disc, 10 or more segments each need room for a two-digit mark.
+- The strip outside the cutout limit stays clear for the frame. Beyond it a segment is reported and cannot be laid out.
+- A cutout number may enter the band only if its cutout does.
+- The disc must still hold together by at least the min web. Cutouts near the edge can fail that check after the search succeeds.
+- Setting **Max art radius** makes it both the inner area and the cutout limit.
+
+Drawings inside the inner area lay out exactly as if the band did not exist.
 
 ### Preparing artwork
 
@@ -124,7 +137,9 @@ All are editable in the settings panel and stored in the project file. The main 
 | Parameter | Default | Notes |
 |---|---|---|
 | Disc diameter / base thickness | 120 / 1.0 mm | Radial layout follows the diameter |
-| Rim numbers: distance inside disc edge | 3 mm | Increase if the frame overlaps the numbers. The tick always ends at the edge |
+| Rim numbers and cutouts: distance inside disc edge | 3 mm | Increase if the frame overlaps the numbers or [cutouts](#art-in-the-rim-band). The tick always ends at the edge |
+| Gap between auto-fit area and rim numbers | 1 mm | Sets the inner art area; at least the number gap |
+| Max art radius | 0 (automatic) | Limits both the inner area and all cutouts |
 | Direction arrows / arrow length | off / 4 mm | Arrows sit within the rim number band |
 | Number segments in order around the disc | on | With 10 or more segments, every number gets the room of a two-digit one |
 | Frame marker angle | 90° (12 o'clock) | Counter-clockwise from 3 o'clock; numbers rotate to match |
@@ -143,7 +158,7 @@ All are editable in the settings panel and stored in the project file. The main 
 
 If the segments do not fit with full-size numbers, **Lay out** shrinks the digits only as far as needed, down to the auto-shrink floor, and reports it. Set the floor to 4 mm to forbid going below the smallest printable height.
 
-Changing size-related parameters can push the drawing outside the art area; run **Auto-fit** again.
+Changing size-related parameters can push the drawing into the rim band or past the cutout limit; run **Auto-fit** to bring it back inside.
 
 ## How layout works
 
@@ -156,12 +171,13 @@ Millimetres, origin at the disc centre, y up. The *paper frame* is what the pers
 - Cutouts are at least the minimum web apart.
 - Every disjoint cutout has its own number, within 3 mm of it and at least 1.5 mm farther from every other segment's cutout.
 - Rim numbers keep their own minimum gap.
+- Cutouts and cutout numbers keep the number gap from every rim mark and stay inside the cutout limit.
 - The disc stays in one piece.
 - Every number is underlined, so 6/9 and upside-down 0, 1 and 8 cannot be confused.
 
 ### Why drawings move off centre
 
-Rotation preserves distance from the centre. At any radius, all cutouts together can use at most 360°, and only one segment can cover the centre itself. A circle centred on the disc can therefore never fit. The "Fill by radius" chart shows this demand.
+Rotation preserves distance from the centre. At any radius, all cutouts together can use at most 360°, and only one segment can cover the centre itself. A circle centred on the disc can therefore never fit. The "Fill by radius" chart shows this demand. In the rim band the rim marks take their share too, shown in grey.
 
 ## Architecture
 
@@ -197,7 +213,7 @@ flowchart LR
 
 **Layout search.** Each shape is rasterised into a polar bitmap, so rotating it is a circular bit shift. The raster is conservative: it never accepts shapes closer than required.
 
-1. **Tabulate.** Whether two segments collide depends only on the difference between their rotations, so the colliding differences are computed once for every pair of segments and for every candidate number position against every other segment. A locked segment is rasterised turned so that a whole step is exactly its angle, and two locked segments are compared by exact distances. If some pair has no workable difference, or two locked segments collide, layout fails at once and names them.
+1. **Tabulate.** Whether two segments collide depends only on the difference between their rotations, so the colliding differences are computed once for every pair of segments and for every candidate number position against every other segment. A locked segment is rasterised turned so that a whole step is exactly its angle, and two locked segments are compared by exact distances. Cutouts and numbers in the rim band are also tested against every other segment's rim mark. If some pair has no workable difference, or two locked segments collide, layout fails at once and names them.
 2. **Search.** Each segment keeps the set of rotations still open to it, and each candidate number likewise. The segment with the fewest rotations left is placed next (locked ones first), at one of a sample of angles that leave the others most room and, in most restarts, are far from those already used. Placing it narrows every other set; if one empties, the angle is rejected, and when no angle works the search backs up.
 3. **Escalate.** The first 32 seeded restarts are quick. Each later batch of 32 may try twice as many angles and back up twice as often, up to 16 times the quick limits. Segments that blocked earlier batches are placed sooner. After two batches the first solution is accepted. A search that has examined every possibility stops there and reports that nothing fits.
 4. **Choose.** Among the successful restarts with the best rotation spread, the one with the clearest numbering wins. Exact polygon distances verify the result.
@@ -209,7 +225,7 @@ The same project and seed give the same layout. With ordered numbers, the curren
 **Failed layouts.** When the search finds nothing, a second one looks for the [least bad placement](#when-layout-fails). It uses the same rasters and tables:
 
 1. **Repair.** Starting with nothing placed, it repeatedly takes a segment left out, puts it where it displaces the least, and sets aside what it displaced. A segment displaced often grows heavier, so the search does not go round in circles. Each of up to 48 attempts keeps the most segments it ever had placed clear of each other.
-2. **Fit the rest.** Each remaining segment goes where its cutouts overlap the others least, keeping its rim number clear if anywhere allows.
+2. **Fit the rest.** Each remaining segment goes where its cutouts overlap the others least, keeping rim marks clear if anywhere allows.
 3. **Measure.** For the best few attempts, numbers are placed by exact distances, as far as possible without fault, and the verification errors decide. Where the search tried to shrink the digits, the layout uses the auto-shrink floor unless full-size digits do no more harm.
 
 It adds about one to four seconds to a failure, more with very many segments. Should its layout pass verification, which exact distances occasionally allow where the conservative raster did not, it counts as a success. A layout the search found but verification rejects is shown as it is. Typed angles use only step 3.
@@ -233,6 +249,8 @@ LAYOUT_BENCH=1 go test -run LayoutBenchmark -timeout 60m -v ./internal/pipeline 
 
 - Defaults are still being tuned against test prints; print the test coupon to calibrate for your printer, filament and pencil.
 - No frame model; set the rim number distance and marker angle to match yours.
+- With numbers in order around the disc, rim band art must clear the widest rim mark any number needs, even if its segment ends up with a shorter one.
+- The "peak fill" check that fails a layout early counts cutouts only, so an overfull rim band is found by the slower search.
 - STL only, no 3MF or per-colour bodies.
 - Tongue warnings consider only tongues narrower than the min neck and wrapped by one connected cutout. Review the disc view.
 - Layout is a randomized search. "No layout found after N attempts" does not prove that none exists; "cannot both fit" and "no arrangement of angles fits" mean none does at the current size and cuts, to the resolution of the raster. Crowded drawings take several seconds.
