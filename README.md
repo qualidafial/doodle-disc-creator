@@ -84,9 +84,9 @@ On the test drawings all but one or two segments can be left alone. To repair th
 
 - **Drag the rim number** of a segment in conflict out of the red arcs, or **type an angle** for it. It is locked there, the other rotations stay, the numbers are placed again, and the conflicts update at once. With numbers in order around the disc, the segment may change its number. This also works on a valid layout. Where rim marks lie on each other, the one the disc view is stepped to is on top.
 - **Unlock** a segment, or lock others where they are, and **Lay out** or **Reroll** again.
+- **Cut**, merge, **Suppress**, move or resize, or change a setting. Each discards the layout, so lay out again.
 
 Locked angles are used exactly as typed or dropped. A valid layout with locks is never traded for a failed one, nor for smaller digits: **Lay out** keeps it, says so, and with every rotation locked changes nothing.
-- **Cut**, merge, **Suppress**, move or resize, or change a setting. Each discards the layout, so lay out again.
 
 If the split itself rules a layout out (an island, a segment beyond the cutout limit, or one running into its own rim mark), a layout is shown too, but no layout can be valid until that fault is fixed in the drawing. **Issues** lists it once, and both the drawing and the disc view mark it. **Auto-fit** does not produce a failed layout; it leaves the drawing where it was.
 
