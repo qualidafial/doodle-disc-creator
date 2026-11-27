@@ -5,8 +5,8 @@ import (
 	"math/bits"
 	"slices"
 
-	"doodledisc/internal/geom"
-	"doodledisc/internal/project"
+	"github.com/qualidafial/doodle-disc-creator/internal/geom"
+	"github.com/qualidafial/doodle-disc-creator/internal/project"
 )
 
 // grid is a polar raster of the disc: rows of constant radius, each a circular

@@ -12,8 +12,8 @@ import (
 	"os"
 	"time"
 
-	"doodledisc/internal/project"
-	"doodledisc/internal/server"
+	"github.com/qualidafial/doodle-disc-creator/internal/project"
+	"github.com/qualidafial/doodle-disc-creator/internal/server"
 )
 
 const usage = `usage:

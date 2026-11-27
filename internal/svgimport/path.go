@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"strings"
 
-	"doodledisc/internal/geom"
+	"github.com/qualidafial/doodle-disc-creator/internal/geom"
 )
 
 type pt = geom.Pt

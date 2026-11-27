@@ -1,10 +1,10 @@
 package pipeline
 
 import (
-	"doodledisc/internal/font"
-	"doodledisc/internal/geom"
-	"doodledisc/internal/mesh"
-	"doodledisc/internal/project"
+	"github.com/qualidafial/doodle-disc-creator/internal/font"
+	"github.com/qualidafial/doodle-disc-creator/internal/geom"
+	"github.com/qualidafial/doodle-disc-creator/internal/mesh"
+	"github.com/qualidafial/doodle-disc-creator/internal/project"
 )
 
 // Coupon returns a small calibration plate for the current parameters.

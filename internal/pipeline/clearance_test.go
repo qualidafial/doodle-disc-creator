@@ -4,7 +4,7 @@ import (
 	"slices"
 	"testing"
 
-	"doodledisc/internal/project"
+	"github.com/qualidafial/doodle-disc-creator/internal/project"
 )
 
 // A segment of a failed layout shows where it can go, and turning it to such an

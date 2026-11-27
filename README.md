@@ -23,6 +23,12 @@ go build ./cmd/doodledisc
 ./doodledisc serve                 # http://127.0.0.1:8080
 ```
 
+Or install without cloning, into Go's bin directory:
+
+```sh
+go install github.com/qualidafial/doodle-disc-creator/cmd/doodledisc@latest
+```
+
 Open http://127.0.0.1:8080, **Import SVG** (try `testdata/sailboat.svg`), then **Auto-fit**, **Lay out** and **Export STL**.
 
 ![The browser UI with the sailboat laid out: the numbered list on the left, the drawing coloured by number, the disc preview at step 6 of 12, and the issues and settings panel on the right](docs/images/app.png)

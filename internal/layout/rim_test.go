@@ -6,9 +6,9 @@ import (
 	"strings"
 	"testing"
 
-	"doodledisc/internal/geom"
-	"doodledisc/internal/project"
-	"doodledisc/internal/segment"
+	"github.com/qualidafial/doodle-disc-creator/internal/geom"
+	"github.com/qualidafial/doodle-disc-creator/internal/project"
+	"github.com/qualidafial/doodle-disc-creator/internal/segment"
 )
 
 // The default disc's rim marks begin at radius 51.7 and cutouts may reach 57.

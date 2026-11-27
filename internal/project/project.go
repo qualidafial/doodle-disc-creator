@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"regexp"
 
-	"doodledisc/internal/geom"
+	"github.com/qualidafial/doodle-disc-creator/internal/geom"
 )
 
 // Version of the project file format.

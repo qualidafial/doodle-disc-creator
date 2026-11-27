@@ -10,10 +10,10 @@ import (
 	"strings"
 	"testing"
 
-	"doodledisc/internal/geom"
-	"doodledisc/internal/layout"
-	"doodledisc/internal/project"
-	"doodledisc/internal/segment"
+	"github.com/qualidafial/doodle-disc-creator/internal/geom"
+	"github.com/qualidafial/doodle-disc-creator/internal/layout"
+	"github.com/qualidafial/doodle-disc-creator/internal/project"
+	"github.com/qualidafial/doodle-disc-creator/internal/segment"
 )
 
 // threeLines has two strokes so close that they collide at equal rotations, and

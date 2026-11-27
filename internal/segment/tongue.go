@@ -4,8 +4,8 @@ import (
 	"math"
 	"slices"
 
-	"doodledisc/internal/geom"
-	"doodledisc/internal/project"
+	"github.com/qualidafial/doodle-disc-creator/internal/geom"
+	"github.com/qualidafial/doodle-disc-creator/internal/project"
 )
 
 // boundaryStep is the sample spacing along a cutout outline.

@@ -11,8 +11,8 @@ import (
 	"sync/atomic"
 	"time"
 
-	"doodledisc/internal/geom"
-	"doodledisc/internal/project"
+	"github.com/qualidafial/doodle-disc-creator/internal/geom"
+	"github.com/qualidafial/doodle-disc-creator/internal/project"
 )
 
 // Item is one segment to place. Item i carries number i+1, unless the numbers

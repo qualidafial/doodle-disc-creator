@@ -10,10 +10,10 @@ import (
 	"testing"
 	"time"
 
-	"doodledisc/internal/geom"
-	"doodledisc/internal/layout"
-	"doodledisc/internal/project"
-	"doodledisc/internal/segment"
+	"github.com/qualidafial/doodle-disc-creator/internal/geom"
+	"github.com/qualidafial/doodle-disc-creator/internal/layout"
+	"github.com/qualidafial/doodle-disc-creator/internal/project"
+	"github.com/qualidafial/doodle-disc-creator/internal/segment"
 )
 
 // TestLayoutBenchmark measures the layout search, for comparing versions of it:

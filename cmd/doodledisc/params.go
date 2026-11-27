@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"io"
 
-	"doodledisc/internal/project"
+	"github.com/qualidafial/doodle-disc-creator/internal/project"
 )
 
 func writeParams(w io.Writer, p project.Params) error {

@@ -3,8 +3,8 @@ package segment
 import (
 	"fmt"
 
-	"doodledisc/internal/geom"
-	"doodledisc/internal/project"
+	"github.com/qualidafial/doodle-disc-creator/internal/geom"
+	"github.com/qualidafial/doodle-disc-creator/internal/project"
 )
 
 // Level grades an issue. Errors block export.

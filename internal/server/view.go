@@ -4,12 +4,12 @@ import (
 	"strconv"
 	"strings"
 
-	"doodledisc/internal/geom"
-	"doodledisc/internal/layout"
-	"doodledisc/internal/pipeline"
-	"doodledisc/internal/project"
-	"doodledisc/internal/segment"
-	"doodledisc/internal/svgimport"
+	"github.com/qualidafial/doodle-disc-creator/internal/geom"
+	"github.com/qualidafial/doodle-disc-creator/internal/layout"
+	"github.com/qualidafial/doodle-disc-creator/internal/pipeline"
+	"github.com/qualidafial/doodle-disc-creator/internal/project"
+	"github.com/qualidafial/doodle-disc-creator/internal/segment"
+	"github.com/qualidafial/doodle-disc-creator/internal/svgimport"
 )
 
 // pathData renders a region as SVG path data in y-up millimetres.

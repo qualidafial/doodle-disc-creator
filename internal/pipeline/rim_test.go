@@ -5,10 +5,10 @@ import (
 	"strings"
 	"testing"
 
-	"doodledisc/internal/geom"
-	"doodledisc/internal/mesh"
-	"doodledisc/internal/project"
-	"doodledisc/internal/segment"
+	"github.com/qualidafial/doodle-disc-creator/internal/geom"
+	"github.com/qualidafial/doodle-disc-creator/internal/mesh"
+	"github.com/qualidafial/doodle-disc-creator/internal/project"
+	"github.com/qualidafial/doodle-disc-creator/internal/segment"
 )
 
 // sideLines has strokes at the left and right of the drawing, which import

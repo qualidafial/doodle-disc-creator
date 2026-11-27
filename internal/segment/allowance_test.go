@@ -4,8 +4,8 @@ import (
 	"math"
 	"testing"
 
-	"doodledisc/internal/project"
-	"doodledisc/internal/svgimport"
+	"github.com/qualidafial/doodle-disc-creator/internal/project"
+	"github.com/qualidafial/doodle-disc-creator/internal/svgimport"
 )
 
 func TestAllowances(t *testing.T) {

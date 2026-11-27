@@ -5,8 +5,8 @@ import (
 	"slices"
 	"testing"
 
-	"doodledisc/internal/geom"
-	"doodledisc/internal/project"
+	"github.com/qualidafial/doodle-disc-creator/internal/geom"
+	"github.com/qualidafial/doodle-disc-creator/internal/project"
 )
 
 func TestRuns(t *testing.T) {

@@ -10,12 +10,12 @@ import (
 	"strings"
 	"testing"
 
-	"doodledisc/internal/geom"
-	"doodledisc/internal/layout"
-	"doodledisc/internal/mesh"
-	"doodledisc/internal/project"
-	"doodledisc/internal/segment"
-	"doodledisc/internal/svgimport"
+	"github.com/qualidafial/doodle-disc-creator/internal/geom"
+	"github.com/qualidafial/doodle-disc-creator/internal/layout"
+	"github.com/qualidafial/doodle-disc-creator/internal/mesh"
+	"github.com/qualidafial/doodle-disc-creator/internal/project"
+	"github.com/qualidafial/doodle-disc-creator/internal/segment"
+	"github.com/qualidafial/doodle-disc-creator/internal/svgimport"
 )
 
 func load(t *testing.T, name string) string {

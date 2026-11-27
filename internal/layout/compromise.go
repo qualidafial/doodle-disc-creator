@@ -11,8 +11,8 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"doodledisc/internal/geom"
-	"doodledisc/internal/project"
+	"github.com/qualidafial/doodle-disc-creator/internal/geom"
+	"github.com/qualidafial/doodle-disc-creator/internal/project"
 )
 
 // A compromise is wanted when the search finds no layout. It places as many

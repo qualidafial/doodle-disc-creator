@@ -4,9 +4,9 @@ import (
 	"fmt"
 	"math"
 
-	"doodledisc/internal/geom"
-	"doodledisc/internal/project"
-	"doodledisc/internal/segment"
+	"github.com/qualidafial/doodle-disc-creator/internal/geom"
+	"github.com/qualidafial/doodle-disc-creator/internal/project"
+	"github.com/qualidafial/doodle-disc-creator/internal/segment"
 )
 
 // Cutouts and their numbers may reach past the inner art area into the band of

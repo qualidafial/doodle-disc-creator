@@ -13,7 +13,7 @@ import (
 
 	"github.com/rclancey/go-earcut"
 
-	"doodledisc/internal/geom"
+	"github.com/qualidafial/doodle-disc-creator/internal/geom"
 )
 
 // Vertex is a mesh point.

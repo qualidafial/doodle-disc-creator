@@ -5,8 +5,8 @@ import (
 	"math"
 	"slices"
 
-	"doodledisc/internal/geom"
-	"doodledisc/internal/project"
+	"github.com/qualidafial/doodle-disc-creator/internal/geom"
+	"github.com/qualidafial/doodle-disc-creator/internal/project"
 )
 
 // When numbers run in order around the disc, which segment gets which number is

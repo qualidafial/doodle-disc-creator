@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"doodledisc/internal/geom"
-	"doodledisc/internal/project"
+	"github.com/qualidafial/doodle-disc-creator/internal/geom"
+	"github.com/qualidafial/doodle-disc-creator/internal/project"
 )
 
 // arc is a cutout along a circle about the disc centre.

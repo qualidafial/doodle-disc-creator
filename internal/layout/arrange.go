@@ -7,9 +7,9 @@ import (
 	"slices"
 	"sync"
 
-	"doodledisc/internal/geom"
-	"doodledisc/internal/project"
-	"doodledisc/internal/segment"
+	"github.com/qualidafial/doodle-disc-creator/internal/geom"
+	"github.com/qualidafial/doodle-disc-creator/internal/project"
+	"github.com/qualidafial/doodle-disc-creator/internal/segment"
 )
 
 // Placing numbers at rotations that are already chosen, which need not work.

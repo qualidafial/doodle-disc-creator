@@ -4,8 +4,8 @@ import (
 	"math"
 	"testing"
 
-	"doodledisc/internal/geom"
-	"doodledisc/internal/project"
+	"github.com/qualidafial/doodle-disc-creator/internal/geom"
+	"github.com/qualidafial/doodle-disc-creator/internal/project"
 )
 
 func TestArrowsBesideRimNumbers(t *testing.T) {

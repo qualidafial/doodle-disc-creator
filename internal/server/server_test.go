@@ -13,7 +13,7 @@ import (
 	"strings"
 	"testing"
 
-	"doodledisc/internal/project"
+	"github.com/qualidafial/doodle-disc-creator/internal/project"
 )
 
 func TestAPI(t *testing.T) {

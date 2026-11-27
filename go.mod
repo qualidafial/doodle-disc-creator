@@ -1,4 +1,4 @@
-module doodledisc
+module github.com/qualidafial/doodle-disc-creator
 
 go 1.26.3
 

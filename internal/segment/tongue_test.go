@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"doodledisc/internal/project"
-	"doodledisc/internal/svgimport"
+	"github.com/qualidafial/doodle-disc-creator/internal/project"
+	"github.com/qualidafial/doodle-disc-creator/internal/svgimport"
 )
 
 // drawing imports SVG content given in millimetres.

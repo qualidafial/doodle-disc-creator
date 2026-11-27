@@ -4,8 +4,8 @@ import (
 	"math/rand/v2"
 	"testing"
 
-	"doodledisc/internal/geom"
-	"doodledisc/internal/project"
+	"github.com/qualidafial/doodle-disc-creator/internal/geom"
+	"github.com/qualidafial/doodle-disc-creator/internal/project"
 )
 
 // The raster test must never accept shapes closer than the gap, and should not

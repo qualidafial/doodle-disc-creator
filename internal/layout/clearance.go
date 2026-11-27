@@ -5,7 +5,7 @@ import (
 	"slices"
 	"sync"
 
-	"doodledisc/internal/project"
+	"github.com/qualidafial/doodle-disc-creator/internal/project"
 )
 
 // Clearance reports where item i could be turned to while the others stay at

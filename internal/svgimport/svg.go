@@ -13,7 +13,7 @@ import (
 	"strconv"
 	"strings"
 
-	"doodledisc/internal/geom"
+	"github.com/qualidafial/doodle-disc-creator/internal/geom"
 )
 
 // Kind distinguishes stroked centrelines from filled areas.

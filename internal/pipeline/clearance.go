@@ -4,7 +4,7 @@ import (
 	"errors"
 	"fmt"
 
-	"doodledisc/internal/layout"
+	"github.com/qualidafial/doodle-disc-creator/internal/layout"
 )
 
 // Clearance reports the angles to which a segment of the stored layout, valid

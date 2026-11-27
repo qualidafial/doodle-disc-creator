@@ -4,9 +4,9 @@ import (
 	"math"
 	"testing"
 
-	"doodledisc/internal/geom"
-	"doodledisc/internal/project"
-	"doodledisc/internal/svgimport"
+	"github.com/qualidafial/doodle-disc-creator/internal/geom"
+	"github.com/qualidafial/doodle-disc-creator/internal/project"
+	"github.com/qualidafial/doodle-disc-creator/internal/svgimport"
 )
 
 // A stem cut off a T must extend into the crossbar without spreading along it.

@@ -3,8 +3,8 @@ package segment
 import (
 	"testing"
 
-	"doodledisc/internal/project"
-	"doodledisc/internal/svgimport"
+	"github.com/qualidafial/doodle-disc-creator/internal/project"
+	"github.com/qualidafial/doodle-disc-creator/internal/svgimport"
 )
 
 func TestHiddenParts(t *testing.T) {

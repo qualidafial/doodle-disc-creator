@@ -5,8 +5,8 @@ import (
 	"strconv"
 	"testing"
 
-	"doodledisc/internal/geom"
-	"doodledisc/internal/project"
+	"github.com/qualidafial/doodle-disc-creator/internal/geom"
+	"github.com/qualidafial/doodle-disc-creator/internal/project"
 )
 
 // Numbers assigned after the search must satisfy the same rules as any other,

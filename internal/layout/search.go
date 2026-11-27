@@ -8,7 +8,7 @@ import (
 	"slices"
 	"sync"
 
-	"doodledisc/internal/geom"
+	"github.com/qualidafial/doodle-disc-creator/internal/geom"
 )
 
 // Search limits. The first batch of restarts is quick; each later one may try

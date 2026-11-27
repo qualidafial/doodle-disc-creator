@@ -5,9 +5,9 @@ import (
 	"strconv"
 	"testing"
 
-	"doodledisc/internal/geom"
-	"doodledisc/internal/mesh"
-	"doodledisc/internal/project"
+	"github.com/qualidafial/doodle-disc-creator/internal/geom"
+	"github.com/qualidafial/doodle-disc-creator/internal/mesh"
+	"github.com/qualidafial/doodle-disc-creator/internal/project"
 )
 
 // Openings must survive the stroke width, or digits print as blobs.

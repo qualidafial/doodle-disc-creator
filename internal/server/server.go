@@ -15,10 +15,10 @@ import (
 	"sync/atomic"
 	"time"
 
-	"doodledisc/internal/layout"
-	"doodledisc/internal/mesh"
-	"doodledisc/internal/pipeline"
-	"doodledisc/internal/project"
+	"github.com/qualidafial/doodle-disc-creator/internal/layout"
+	"github.com/qualidafial/doodle-disc-creator/internal/mesh"
+	"github.com/qualidafial/doodle-disc-creator/internal/pipeline"
+	"github.com/qualidafial/doodle-disc-creator/internal/project"
 )
 
 //go:embed web
