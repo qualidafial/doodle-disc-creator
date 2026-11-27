@@ -82,4 +82,5 @@ async function main({ cdp, work, evaluate, until, idle, count, click, expect, ca
   })]);
 }
 
-await drive({ width: 1440, height: 710 }, main);
+// Tall enough that no column of the window needs a scrollbar.
+await drive({ width: 1440, height: 730 }, main);
