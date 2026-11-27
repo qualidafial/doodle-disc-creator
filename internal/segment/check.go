@@ -24,6 +24,8 @@ type Issue struct {
 	Region  geom.Region `json:"region,omitempty"` // paper frame
 	// Other is the second segment of a conflict between two, or zero.
 	Other int `json:"other,omitempty"`
+	// Near lists the segments next to a problem of the whole disc.
+	Near []int `json:"near,omitempty"`
 	// Disc is the area at fault on the disc, for problems of a layout.
 	Disc geom.Region `json:"disc,omitempty"` // disc frame
 }

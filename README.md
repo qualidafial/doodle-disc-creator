@@ -62,7 +62,9 @@ Red issues block layout or export. Orange warnings mark places that will print b
 
 ### When layout fails
 
-**Lay out** and **Reroll** report why, and still place every segment, as well as they can. The disc view shows that layout with the conflicts in red and the cutouts involved outlined; the list marks their numbers, and **Issues** names them. Click an issue to select its segments and turn the disc to the first. Export stays blocked. The layout is saved with the project, and **Undo** returns to what was there before.
+**Lay out** and **Reroll** report why, and still place every segment, as well as they can. The disc view shows that layout with the conflicts in red and the cutouts involved outlined; the list marks their numbers, and **Issues** names them. Click an issue to select its segments and turn the disc to the first. Export stays blocked. The layout and the reason are saved with the project, the reason until anything it concerned changes, and **Undo** returns to what was there before.
+
+Selected pieces stay selected, and the disc view stays on its segment, whatever numbers a layout, a typed angle or Undo gives them.
 
 "Least bad" means, in this order:
 
@@ -75,6 +77,8 @@ On the test drawings all but one or two segments can be left alone. To repair th
 
 - **Type an angle** for a segment in conflict. It is locked there, the other rotations stay, the numbers are placed again, and the conflicts update at once. With numbers in order around the disc, the segment may change its number. This also works on a valid layout.
 - **Unlock** a segment, or lock others where they are, and **Lay out** or **Reroll** again.
+
+Locked angles are used exactly as typed. A valid layout with locks is never traded for a failed one, nor for smaller digits: **Lay out** keeps it, says so, and with every rotation locked changes nothing.
 - **Cut**, merge, **Suppress**, move or resize, or change a setting. Each discards the layout, so lay out again.
 
 If the split itself rules a layout out (an island, or a segment beyond the art radius), a layout is shown too, but that fault has to be fixed in the drawing. **Auto-fit** does not produce a failed layout; it leaves the drawing where it was.
@@ -193,7 +197,7 @@ flowchart LR
 
 **Layout search.** Each shape is rasterised into a polar bitmap, so rotating it is a circular bit shift. The raster is conservative: it never accepts shapes closer than required.
 
-1. **Tabulate.** Whether two segments collide depends only on the difference between their rotations, so the colliding differences are computed once for every pair of segments and for every candidate number position against every other segment. If some pair has no workable difference, or two locked segments collide, layout fails at once and names them.
+1. **Tabulate.** Whether two segments collide depends only on the difference between their rotations, so the colliding differences are computed once for every pair of segments and for every candidate number position against every other segment. A locked segment is rasterised turned so that a whole step is exactly its angle, and two locked segments are compared by exact distances. If some pair has no workable difference, or two locked segments collide, layout fails at once and names them.
 2. **Search.** Each segment keeps the set of rotations still open to it, and each candidate number likewise. The segment with the fewest rotations left is placed next (locked ones first), at one of a sample of angles that leave the others most room and, in most restarts, are far from those already used. Placing it narrows every other set; if one empties, the angle is rejected, and when no angle works the search backs up.
 3. **Escalate.** The first 32 seeded restarts are quick. Each later batch of 32 may try twice as many angles and back up twice as often, up to 16 times the quick limits. Segments that blocked earlier batches are placed sooner. After two batches the first solution is accepted. A search that has examined every possibility stops there and reports that nothing fits.
 4. **Choose.** Among the successful restarts with the best rotation spread, the one with the clearest numbering wins. Exact polygon distances verify the result.

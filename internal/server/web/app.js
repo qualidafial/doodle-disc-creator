@@ -47,9 +47,20 @@ async function post(path, body) {
   return res;
 }
 
+// picked reports whether any piece of segment i is selected.
+const picked = (i) => view.pieces.some((pc, k) => pc.segment === i && selected.has(k));
+
+// sameSegment returns where a segment is now listed, going by its pieces, or -1.
+// Layout and typed angles may renumber the segments.
+function sameSegment(segments, segment) {
+  const anchors = new Set(segment.anchors.map(key));
+  return segments.findIndex((s) => s.anchors.some((a) => anchors.has(key(a))));
+}
+
 // run sends one request at a time and applies the returned view, reporting
-// whether there was one.
-async function run(path, body, { remember = true, message = '' } = {}) {
+// whether there was one. A fresh view replaces the drawing, so nothing in it
+// follows from the one before.
+async function run(path, body, { remember = true, fresh = false } = {}) {
   if (busy) return false;
   busy = true;
   $('busy').hidden = false;
@@ -60,14 +71,20 @@ async function run(path, body, { remember = true, message = '' } = {}) {
       history.push(before);
       if (history.length > 50) history.shift();
     }
+    // The disc view stays with the segment it is on while it shows a layout,
+    // or while that segment is selected, whatever number it gets. Selected
+    // pieces, and so the list, follow of themselves.
+    const shown = !fresh && view && (view.placed || picked(step)) ? view.project.segments[step] : null;
     view = next;
     selected = new Set([...selected].filter((k) => k < view.pieces.length));
-    step = Math.min(step, Math.max(0, view.segments.length - 1));
+    const now = shown ? sameSegment(view.project.segments, shown) : -1;
+    step = now >= 0 ? now : Math.min(step, Math.max(0, view.segments.length - 1));
   };
   try {
     adopt(await (await post(path, body)).json());
     render();
-    say(message || summary());
+    const failure = view.project.failure?.message;
+    say(failure ? `${failure} · ${summary()}` : summary(), Boolean(failure));
     return true;
   } catch (err) {
     // A failed layout still comes with the best placement found.
@@ -92,7 +109,9 @@ function summary() {
   if (errors) parts.push(`${errors} errors to fix`);
   if (view.laid) {
     parts.push('laid out');
-    if (view.result?.spread !== undefined) {
+    if (view.result?.kept) {
+      parts.push('kept the current one, with its locked rotations');
+    } else if (view.result?.spread !== undefined) {
       parts.push(`closest rotations ${view.result.spread.toFixed(1)}° apart`);
       parts.push(`least number clearance ${view.result.clarity.toFixed(1)} mm`);
     }
@@ -129,20 +148,16 @@ async function turn(index, degrees) {
   Object.assign(segment, { angle: degrees, locked: true });
   if (!(await run('/api/adjust', project))) return;
   // Numbers in order around the disc may have moved the segment in the list.
-  const now = view.project.segments.findIndex((s) => key(s.anchors) === key(segment.anchors));
-  if (now < 0) return;
-  step = now;
-  if (now !== index) {
-    selected = new Set(view.pieces.flatMap((pc, k) => (pc.segment === now ? [k] : [])));
-  }
-  render();
-  if (now !== index) say(`Segment ${index + 1} is now number ${now + 1}, to keep the numbers in order · ${summary()}`);
+  const now = sameSegment(view.project.segments, segment);
+  if (now >= 0 && now !== index) say(`Segment ${index + 1} is now number ${now + 1}, to keep the numbers in order · ${summary()}`);
 }
 
 // conflicts lists the problems of the layout on show.
 const conflicts = () => view.issues.filter((i) => i.level === 'error' && i.code.startsWith('layout-'));
-// conflicting is the segments, counted from 0, that those problems involve.
-const conflicting = () => new Set(conflicts().flatMap((i) => [i.segment, i.other]).filter(Boolean).map((n) => n - 1));
+// named lists the numbers of the segments an issue concerns.
+const named = (issue) => [issue.segment, issue.other, ...(issue.near ?? [])].filter(Boolean);
+// conflicting is the segments, counted from 0, that the problems involve.
+const conflicting = () => new Set(conflicts().flatMap(named).map((n) => n - 1));
 
 async function download(path, body, name) {
   try {
@@ -396,8 +411,7 @@ function renderSegments() {
     const down = html('button', { textContent: '↓', disabled: fixed || i === segments.length - 1, title: fixed ? why : 'Later number', onclick: () => move(1) });
     const swatch = html('span', { className: 'swatch' });
     swatch.style.background = color(i);
-    const picked = view.pieces.some((pc, k) => pc.segment === i && selected.has(k));
-    const li = html('li', { draggable: !fixed, className: picked ? 'selected' : '' },
+    const li = html('li', { draggable: !fixed, className: picked(i) ? 'selected' : '' },
       swatch, html('span', { className: 'num', textContent: i + 1 }), angle, lock, up, down);
     if (faulty.has(i)) {
       li.classList.add('conflict');
@@ -432,10 +446,10 @@ function renderIssues() {
     const li = html('li', { className: issue.level, textContent: issue.message });
     li.onclick = () => {
       selected.clear();
-      const named = [issue.segment, issue.other];
-      view.pieces.forEach((pc, k) => { if (named.includes(pc.segment + 1) && pc.segment >= 0) selected.add(k); });
+      const at = named(issue);
+      view.pieces.forEach((pc, k) => { if (pc.segment >= 0 && at.includes(pc.segment + 1)) selected.add(k); });
       // Turn the disc view to the first segment at fault.
-      if (issue.segment) step = issue.segment - 1;
+      if (at.length) step = at[0] - 1;
       render();
     };
     list.append(li);
@@ -487,9 +501,14 @@ function renderDisc() {
     }
   }
   const faults = view.placed ? conflicts().length : 0;
-  $('discNote').hidden = !faults;
-  $('discNote').textContent = `${faults} layout ${faults === 1 ? 'error' : 'errors'}, shown in red; export is blocked. `
-    + 'Type another angle, edit the split or lay out again.';
+  const failure = view.project.failure?.message;
+  const note = [
+    failure && `${failure[0].toUpperCase()}${failure.slice(1)}.`,
+    faults && `${faults} layout ${faults === 1 ? 'error' : 'errors'}, shown in red; export is blocked. `
+      + 'Type another angle, edit the split or lay out again.',
+  ].filter(Boolean).join(' ');
+  $('discNote').hidden = !note;
+  $('discNote').textContent = note;
   // Frame marker, outside the rim.
   const m = el('g', { transform: `rotate(${marker - 90})` }, g);
   el('path', { d: `M0 ${d.radius}L-1.5 ${d.radius + 2}L1.5 ${d.radius + 2}Z`, class: 'marker' }, m);
@@ -1037,7 +1056,7 @@ $('importSvg').onchange = async (e) => {
   step = 0;
   zoom = unzoomed();
   say('Importing…');
-  await run('/api/new', { name: baseName(file.name), svg: await file.text(), params: currentParams() });
+  await run('/api/new', { name: baseName(file.name), svg: await file.text(), params: currentParams() }, { fresh: true });
 };
 
 $('openProject').onchange = async (e) => {
@@ -1055,7 +1074,7 @@ $('openProject').onchange = async (e) => {
   zoom = unzoomed();
   // Projects saved without a name take the project file's.
   project.name ||= baseName(file.name);
-  await run('/api/view', project);
+  await run('/api/view', project, { fresh: true });
 };
 
 window.addEventListener('beforeunload', (e) => { if (history.length) e.preventDefault(); });

@@ -125,10 +125,11 @@ func Verify(items []Item, pl []Placement, p project.Params) []segment.Issue {
 			}
 		}
 		loose = geom.Offset(loose, 0.45*p.MinWeb)
+		var near []int
 		var beside []string
 		for i, q := range ps {
 			if geom.Distance(q.cut, loose) < p.MinWeb {
-				beside = append(beside, strconv.Itoa(i+1))
+				near, beside = append(near, i+1), append(beside, strconv.Itoa(i+1))
 			}
 		}
 		message := "part of the disc is held by less than the minimum web"
@@ -136,6 +137,7 @@ func Verify(items []Item, pl []Placement, p project.Params) []segment.Issue {
 			message += ", beside " + list("cutout", beside)
 		}
 		bad(0, 0, "weak", loose, "%s", message)
+		out[len(out)-1].Near = near
 	}
 	return out
 }

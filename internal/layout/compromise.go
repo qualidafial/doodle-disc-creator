@@ -126,7 +126,7 @@ func Compromise(items []Item, p project.Params, seed uint64, logf Logf) (*Result
 		angles := make([]float64, len(items))
 		prefer := make([][]geom.Pt, len(items))
 		for i := range sorted {
-			angles[i] = s.g.angleOf(a.shifts[i])
+			angles[i] = s.angleAt(i, a.shifts[i])
 			if a.labels[i] == nil {
 				continue
 			}

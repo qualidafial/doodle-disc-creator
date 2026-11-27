@@ -17,4 +17,8 @@ Area alone was rejected as the first measure: it prefers many slight overlaps, e
 
 **Success after all.** A least bad layout that passes verification is reported as a success, since the raster is more cautious than verification.
 
+**Locks.** A locked angle is used exactly, not rounded to the raster grid: the segment is rasterised turned by the remainder, and locked pairs are compared by exact distance. A valid layout with locked rotations is kept when laying out again would fail or shrink full-size digits, and left untouched when every rotation is locked, so a repair by hand survives.
+
+**Reason.** The failure message is saved in the project with a digest of the settings, drawing placement, cuts and placements it applies to, and dropped when that changes. A digest rather than clearing at each edit also covers edits made outside the program.
+
 **Not covered.** Auto-fit still keeps the old position when it finds nothing.

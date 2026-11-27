@@ -185,6 +185,72 @@ func TestArrange(t *testing.T) {
 	}
 }
 
+// Locked angles are used exactly, and a locked pair that fits by exact distance
+// is accepted even where the raster alone would reject it.
+func TestLockedAnglesAreExact(t *testing.T) {
+	for _, inOrder := range []bool{false, true} {
+		p := project.Defaults()
+		p.NumbersInOrder = inOrder
+		first := 10.1
+		items := []Item{{Cutout: arc(20, 0, 60), Angle: &first}, {Cutout: arc(20, 0, 60)}, {Cutout: arc(35, 200, 30)}}
+		// The least turn from the first at which the second fits beside it.
+		second := first + 60
+		fits := func() bool {
+			res := Arrange(items[:2], []float64{first, second}, nil, p)
+			return len(check(items[:2], res, p)) == 0
+		}
+		// Coarse steps find the neighbourhood, fine ones the first turn that fits.
+		for _, step := range []float64{1, 0.02} {
+			for !fits() {
+				if second += step; second > first+90 {
+					t.Fatal("the arcs never fit")
+				}
+			}
+			if step >= 1 {
+				second -= step
+			}
+		}
+		items[1].Angle = &second
+		g := newGrid(p)
+		pair := newSolver([]Item{{Cutout: items[0].Cutout}, {Cutout: items[1].Cutout}}, p, maxCandidates)
+		pair.prepare()
+		if offset := (g.shiftOf(second) - g.shiftOf(first) + g.bins) % g.bins; !pair.pair[0][1].has(offset) {
+			t.Fatal("the raster alone accepts the pair, so this tests nothing")
+		}
+		res, err := Solve(items, p, 1, nil)
+		if err != nil {
+			t.Fatalf("in order %v: %v", inOrder, err)
+		}
+		if res.Placements[0].Angle != first || res.Placements[1].Angle != second {
+			t.Errorf("in order %v: locks moved to %v and %v", inOrder, res.Placements[0].Angle, res.Placements[1].Angle)
+		}
+		if issues := check(items, res, p); len(issues) > 0 {
+			t.Errorf("in order %v: %+v", inOrder, issues)
+		}
+	}
+}
+
+// A lock a long way off the raster grid is still honoured to the last digit,
+// whatever the grid.
+func TestOffGridLock(t *testing.T) {
+	for _, bins := range []int{64, 448, 768} {
+		p := project.Defaults()
+		p.AngleBins = bins
+		angle, negative := 91.234, -12.5
+		items := []Item{{Cutout: arc(20, 0, 60), Angle: &angle}, {Cutout: arc(30, 0, 60), Angle: &negative}, {Cutout: arc(40, 90, 40)}}
+		res, err := Solve(items, p, 1, nil)
+		if err != nil {
+			t.Fatalf("%d bins: %v", bins, err)
+		}
+		if res.Placements[0].Angle != angle || res.Placements[1].Angle != 347.5 {
+			t.Errorf("%d bins: %+v", bins, res.Placements)
+		}
+		if issues := check(items, res, p); len(issues) > 0 {
+			t.Errorf("%d bins: %+v", bins, issues)
+		}
+	}
+}
+
 func TestFailureRenumber(t *testing.T) {
 	angle := 40.0
 	items := []Item{

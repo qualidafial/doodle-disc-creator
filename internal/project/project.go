@@ -1,8 +1,11 @@
 package project
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"regexp"
 
 	"doodledisc/internal/geom"
 )
@@ -88,6 +91,50 @@ type Project struct {
 	Seed       uint64      `json:"seed"`
 	// DigitHeight is the reduced digit height the layout needed, or zero.
 	DigitHeight float64 `json:"digitHeight,omitempty"`
+	// Failure is why the last layout failed, kept for as long as what it left
+	// behind is unchanged.
+	Failure *Failure `json:"failure,omitempty"`
+}
+
+// Failure records a failed layout.
+type Failure struct {
+	Message string `json:"message"`
+	// Layout is the LayoutKey of the project the message applies to.
+	Layout string `json:"layout"`
+}
+
+// negativeZero matches -0 as a whole JSON number.
+var negativeZero = regexp.MustCompile(`-0([,}\]])`)
+
+// LayoutKey identifies everything a layout depends on and consists of: the
+// settings, the placing and splitting of the drawing, and the rotations, locks
+// and number positions.
+func (p *Project) LayoutKey() string {
+	type placed struct {
+		Angle  *float64  `json:"angle"`
+		Locked bool      `json:"locked"`
+		Labels []geom.Pt `json:"labels,omitempty"`
+	}
+	segments := make([]placed, len(p.Segments))
+	for i, s := range p.Segments {
+		segments[i] = placed{s.Angle, s.Locked, s.Labels}
+	}
+	data, err := json.Marshal(struct {
+		Params      Params
+		Transform   Transform
+		StrokeCuts  []StrokeCut `json:",omitempty"`
+		FillCuts    []FillCut   `json:",omitempty"`
+		Segments    []placed
+		DigitHeight float64
+	}{p.Params, p.Transform, p.StrokeCuts, p.FillCuts, segments, p.DigitHeight})
+	if err != nil {
+		// Only values that JSON cannot hold, which a decoded project has none of.
+		panic(err)
+	}
+	// A browser writes -0 back as 0.
+	data = negativeZero.ReplaceAll(data, []byte("0$1"))
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:16])
 }
 
 // Decode parses a project file. Parameters absent from the file take the
@@ -111,7 +158,7 @@ func (p *Project) Effective() Params { return p.Params.WithDigitHeight(p.DigitHe
 
 // ClearLayout removes placements, keeping locked angles.
 func (p *Project) ClearLayout() {
-	p.DigitHeight = 0
+	p.DigitHeight, p.Failure = 0, nil
 	for i := range p.Segments {
 		s := &p.Segments[i]
 		s.Labels = nil

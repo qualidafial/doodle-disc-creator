@@ -60,6 +60,10 @@ func (s *State) derive() {
 	p.Hidden = segment.HiddenParts(s.Pieces, p.Transform)
 	p.Segments, s.Groups = segment.Assign(s.Pieces, p.Segments, p.Transform)
 	s.Issues = segment.Check(s.Groups, p.Params)
+	// The reason a layout failed goes once anything it concerned changes.
+	if p.Failure != nil && p.Failure.Layout != p.LayoutKey() {
+		p.Failure = nil
+	}
 	s.Placed, s.Laid = false, false
 	pl, ok := s.placements()
 	if !ok {
@@ -193,8 +197,16 @@ func (e *LayoutError) Unwrap() error { return e.Err }
 //
 // If there is no valid layout, the project receives a complete one with
 // problems, which block export, and the error is a *LayoutError.
+//
+// A valid layout already there with rotations locked, as after a repair by
+// hand, is never traded for a worse one. With every rotation locked it stays as
+// it is.
 func (s *State) Layout() (*layout.Result, error) {
 	items := s.items(true)
+	holds := s.holdsLocks()
+	if holds && !slices.ContainsFunc(items, func(it layout.Item) bool { return it.Angle == nil }) {
+		return s.keep(), nil
+	}
 	if err := s.blocked(); err != nil {
 		return s.compromise(items, 0, err)
 	}
@@ -221,6 +233,10 @@ func (s *State) Layout() (*layout.Result, error) {
 		if f.Demand.Peak > 1 || len(shrink) == 0 {
 			return s.compromise(items, 0, failed)
 		}
+		// Smaller numbers are not worth giving up full-size ones for.
+		if holds && s.Project.DigitHeight == 0 {
+			return s.keep(), nil
+		}
 		s.logf("%v", failed)
 		s.logf("shrinking numbers: checking that the %g mm floor fits", shrink[len(shrink)-1])
 		last := len(shrink) - 1
@@ -244,13 +260,37 @@ func (s *State) Layout() (*layout.Result, error) {
 	p := base.WithDigitHeight(height)
 	numbered, placements := res.InOrder(items)
 	problems := layout.Verify(numbered, placements, p)
+	if holds && (len(problems) > 0 || height > 0 && height < s.Project.DigitHeight) {
+		return s.keep(), nil
+	}
 	s.store(res, height)
 	if len(problems) > 0 {
-		return nil, &LayoutError{fmt.Errorf("layout failed verification: %s", problems[0].Message)}
+		return nil, s.failed(fmt.Errorf("layout failed verification: %s", problems[0].Message))
 	}
 	s.logf("laid out with %g mm digits: closest rotations %.1f° apart, least number clearance %.1f mm",
 		p.CutoutDigitHeight, res.Spread, res.Clarity)
 	return res, nil
+}
+
+// holdsLocks reports whether the project holds a layout that can be exported
+// and has locked rotations to keep.
+func (s *State) holdsLocks() bool {
+	return s.Laid &&
+		!slices.ContainsFunc(s.Issues, func(i segment.Issue) bool { return i.Level == segment.Error }) &&
+		slices.ContainsFunc(s.Project.Segments, func(sg project.Segment) bool { return sg.Locked })
+}
+
+// keep answers a request for a layout with the one already there.
+func (s *State) keep() *layout.Result {
+	s.logf("keeping the current layout, which is valid and holds the locked rotations")
+	pl, _ := s.placements()
+	return &layout.Result{Kept: true, Placements: pl}
+}
+
+// failed records why the layout just stored is not a success.
+func (s *State) failed(cause error) error {
+	s.Project.Failure = &project.Failure{Message: cause.Error(), Layout: s.Project.LayoutKey()}
+	return &LayoutError{cause}
 }
 
 // blocked reports a fault of the segments themselves that rules out any layout.
@@ -268,6 +308,9 @@ func (s *State) blocked() error {
 // the configured size. Should the layout turn out to be valid after all, it is a
 // success.
 func (s *State) compromise(items []layout.Item, height float64, cause error) (*layout.Result, error) {
+	if s.holdsLocks() {
+		return s.keep(), nil
+	}
 	base := s.Project.Params
 	s.logf("%v", cause)
 	res, err := layout.Compromise(items, base.WithDigitHeight(height), s.Project.Seed, s.Progress)
@@ -308,12 +351,12 @@ func (s *State) compromise(items []layout.Item, height float64, cause error) (*l
 		}
 		cause = f.Renumber(func(n int) int { return now[n-1] + 1 })
 	}
-	return nil, &LayoutError{cause}
+	return nil, s.failed(cause)
 }
 
 // store puts a layout of the current segments in the project.
 func (s *State) store(res *layout.Result, height float64) {
-	s.Project.DigitHeight = height
+	s.Project.DigitHeight, s.Project.Failure = height, nil
 	for i := range s.Project.Segments {
 		a := res.Placements[i].Angle
 		s.Project.Segments[i].Angle = &a

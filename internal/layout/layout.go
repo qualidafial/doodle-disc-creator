@@ -41,6 +41,8 @@ type Result struct {
 	// Order is set when numbers run in order around the disc: item Order[k]
 	// received number k+1. Placements stay indexed by item.
 	Order []int `json:"order,omitempty"`
+	// Kept is set when no new layout was made and the one already there stands.
+	Kept bool `json:"kept,omitempty"`
 }
 
 // Demand is the fraction of each radius that the cutouts need, webs included.
@@ -120,11 +122,15 @@ type labelMasks struct {
 }
 
 type itemData struct {
+	// source is the cutout in the paper frame, turned for a locked segment by
+	// what its angle is off the grid. The rasters and number boxes are turned
+	// likewise, so that its shift stands for exactly the locked angle.
 	source    geom.Region
 	cut, web  mask
 	rim, rimG mask
 	parts     [][]labelMasks
-	shift     int // locked shift, or -1
+	shift     int      // locked shift, or -1
+	lock      *float64 // locked angle, in [0, 360)
 	weight    int
 	// first is the index of each part's first candidate among all candidates,
 	// and firstPart that of the first part among all parts.
@@ -262,6 +268,28 @@ func (g grid) shiftOf(angle float64) int {
 	return ((s % g.bins) + g.bins) % g.bins
 }
 
+// normalAngle returns an angle as one in [0, 360).
+func normalAngle(a float64) *float64 {
+	a = math.Mod(a, 360)
+	if a < 0 {
+		a += 360
+	}
+	// Adding to a tiny negative angle can round up to a whole turn, and -0 is 0.
+	if a >= 360 || a == 0 {
+		a = 0
+	}
+	return &a
+}
+
+// angleAt is the disc angle of item i at a shift: exactly the locked angle for a
+// locked item.
+func (s *solver) angleAt(i, shift int) float64 {
+	if a := s.items[i].lock; a != nil {
+		return *a
+	}
+	return s.g.angleOf(shift)
+}
+
 // Logf receives progress messages. It may be called from another goroutine.
 type Logf func(format string, args ...any)
 
@@ -331,20 +359,25 @@ func newSolver(items []Item, p project.Params, perCutout int) *solver {
 			defer func() { <-limit; wg.Done() }()
 			n := room(i, len(items), p)
 			c := items[i].Cutout
-			rim := rimBoxes(n, len(c.Polygons()), p)
-			d := itemData{
-				source: c,
-				cut:    s.g.raster(c, 0), web: s.g.raster(c, p.MinWeb),
-				rim: s.g.raster(rim, 0), rimG: s.g.raster(rim, p.RimNumberGap),
-				shift: -1,
-			}
-			d.weight = d.web.count()
+			d := itemData{shift: -1}
+			// trim turns paper geometry so that a whole shift gives the locked
+			// angle.
+			trim := func(r geom.Region) geom.Region { return r }
 			if a := items[i].Angle; a != nil {
-				d.shift = s.g.shiftOf(*a)
+				d.shift, d.lock = s.g.shiftOf(*a), normalAngle(*a)
+				if off := math.Remainder(s.g.angleOf(d.shift)-*d.lock, 360); math.Abs(off) > 1e-9 {
+					trim = func(r geom.Region) geom.Region { return r.Rotate(off) }
+				}
 			}
+			d.source = trim(c)
+			rim := trim(rimBoxes(n, len(c.Polygons()), p))
+			d.cut, d.web = s.g.raster(d.source, 0), s.g.raster(d.source, p.MinWeb)
+			d.rim, d.rimG = s.g.raster(rim, 0), s.g.raster(rim, p.RimNumberGap)
+			d.weight = d.web.count()
 			for _, part := range c.Polygons() {
 				var ms []labelMasks
 				for _, cand := range spread(candidates(n, part, c, p, false), perCutout) {
+					cand.box = trim(cand.box)
 					ms = append(ms, labelMasks{
 						candidate: cand,
 						raw:       s.g.raster(cand.box, 0),
@@ -549,7 +582,7 @@ func solve(items []Item, at []int, p project.Params, seed uint64, logf Logf) (*R
 	a := finalists[pick]
 	res := &Result{Solved: solved, Clarity: clarity[pick], Placements: make([]Placement, len(items))}
 	for i := range items {
-		pl := Placement{Angle: s.g.angleOf(a.shifts[i])}
+		pl := Placement{Angle: s.angleAt(i, a.shifts[i])}
 		for k, c := range a.labels[i] {
 			pl.Labels = append(pl.Labels, s.items[i].parts[k][c].at)
 		}

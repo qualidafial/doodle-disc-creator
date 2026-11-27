@@ -12,6 +12,8 @@ func (a angles) has(i int) bool { return a[i>>6]&(1<<(i&63)) != 0 }
 
 func (a angles) set(i int) { a[i>>6] |= 1 << (i & 63) }
 
+func (a angles) unset(i int) { a[i>>6] &^= 1 << (i & 63) }
+
 func (a angles) count() int {
 	n := 0
 	for _, v := range a {

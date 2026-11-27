@@ -409,6 +409,10 @@ async function main({ cdp, evaluate, until, idle, text, count, click, expect, sh
   await choose('openProject', project, 'lines.json');
   await until('the reopened project', `${idle} && document.querySelectorAll('#disc .raised').length === 3`);
   await failing('reopened layout');
+  // So is the reason it failed.
+  const reason = message.split(' · ')[0];
+  expect((await text('status')).startsWith(reason) && (await text('discNote')).toLowerCase().startsWith(reason), `reopened: ${await text('status')} / ${await text('discNote')}`);
+  expect(await evaluate("document.getElementById('status').classList.contains('error')"), 'the saved failure is not shown as an error');
 
   // Typing another angle repairs it by hand. Pick the middle of the widest gap
   // between the rotations at which the other two strokes would be in the way;
@@ -421,7 +425,17 @@ async function main({ cdp, evaluate, until, idle, text, count, click, expect, sh
   const free = Math.round(gaps[0][1] + gaps[0][0] / 2) % 360;
   await type(go, free);
   await repaired(`turned to ${free}`);
+  expect(!(await text('status')).includes('collide'), `the old reason remains: ${await text('status')}`);
   await shoot('11-repaired');
+  // With every rotation locked, laying out again keeps the repair as it is.
+  const mended = JSON.stringify((await rotations()).map((r) => r.angle));
+  const loose = (await rotations()).findIndex((r) => !r.locked);
+  await evaluate(`document.querySelectorAll('#segments input[type=checkbox]')[${loose}].click()`);
+  await settled();
+  await click('reroll');
+  await repaired('rerolled with everything locked');
+  expect((await text('status')).includes('kept the current one'), `status: ${await text('status')}`);
+  expect(JSON.stringify((await rotations()).map((r) => r.angle)) === mended, 'locked rotations moved');
   // Turning it back shows the conflict again at once.
   const moved2 = (await rotations()).findIndex((r) => r.locked && Math.abs(r.angle - free) < 0.1);
   await type(moved2, placed[stay].angle);
@@ -449,6 +463,74 @@ async function main({ cdp, evaluate, until, idle, text, count, click, expect, sh
   await evaluate("document.querySelector('#issues li.error').click()");
   await new Promise((r) => setTimeout(r, 500));
   await shoot('13-overfull');
+
+  // Whatever number it gets, a selected segment stays selected, in the drawing
+  // and the list, and the disc view stays on the segment it shows.
+  const state = () => evaluate(`(() => {
+    const pieces = [...document.querySelectorAll('#drawing .piece')];
+    const ids = (wanted) => pieces.filter(wanted).map((p) => +p.dataset.piece).sort((a, b) => a - b).join();
+    const listed = [...document.querySelectorAll('#segments li')].flatMap((li, i) => (li.classList.contains('selected') ? ['Number ' + (i + 1)] : []));
+    // Zero while the disc view shows no layout.
+    const step = parseInt(document.getElementById('step').textContent, 10) || 0;
+    return {
+      step,
+      selected: ids((p) => p.classList.contains('selected')),
+      listed: ids((p) => listed.includes(p.textContent)),
+      shown: ids((p) => p.textContent === 'Number ' + step),
+      numbers: listed.join(),
+    };
+  })()`);
+  // follows runs an action and reports whether the selection was renumbered.
+  const follows = async (what, action) => {
+    const was = await state();
+    await action();
+    const is = await state();
+    expect(was.selected !== '' && is.selected === was.selected, `${what}: selected pieces ${was.selected} became ${is.selected}`);
+    expect(is.listed === is.selected, `${what}: the list highlights pieces ${is.listed}, selected are ${is.selected}`);
+    // Before a layout the disc view shows nothing to compare.
+    if (was.step) expect(is.shown === was.shown, `${what}: the disc view went from pieces ${was.shown} to ${is.shown}`);
+    else expect(is.shown === is.selected, `${what}: the disc view shows ${is.shown}, selected are ${is.selected}`);
+    return is.numbers !== was.numbers;
+  };
+  const pick = (i) => evaluate(`document.querySelectorAll('#segments li')[${i}].dispatchEvent(new MouseEvent('click', { bubbles: true }))`);
+  await click('undo');
+  await pick(0);
+  expect(await follows('a failed layout', () => click('layout')), 'laying out did not renumber the selection');
+  await click('autofit');
+  await pick(2);
+  expect(await follows('laying out', () => click('layout')), 'laying out did not renumber the selection');
+  let renumbered = false;
+  for (let i = 0; i < 6 && !renumbered; i++) renumbered = await follows('reroll', () => click('reroll'));
+  expect(renumbered, 'rerolling never renumbered the selection');
+  expect(await follows('undo', () => click('undo')), 'undo did not renumber the selection');
+  // The disc view follows its own segment, selected or not.
+  await click('next');
+  await click('next');
+  const apart = await state();
+  expect(apart.shown !== apart.selected, 'the disc view did not move off the selection');
+  for (let i = 0; i < 3; i++) await follows('reroll, looking elsewhere', () => click('reroll'));
+  // A typed angle renumbers the segment it is typed for, and its neighbours.
+  const chosenAt = async () => (await state()).numbers.split(' ')[1] - 1;
+  const turned = (await rotations())[await chosenAt()].angle;
+  const at1 = await chosenAt();
+  expect(await follows('typing its angle', () => type(at1, Math.round(turned + 180) % 360)), 'typing an angle did not renumber the selection');
+  const at2 = await chosenAt();
+  const [earlier, later] = at2 > 0 ? [0, 359] : [(await rotations()).length - 1, 0];
+  expect(await follows('typing another angle', () => type(earlier, later)), 'typing another angle did not renumber the selection');
+
+  // A disc held too weakly marks the segments beside the weak part.
+  const ring = Array.from({ length: 358 }, (_, k) => {
+    const a = ((k + 1.5) * Math.PI) / 180;
+    return `${k ? 'L' : 'M'}${(50 + 30 * Math.cos(a)).toFixed(3)} ${(50 + 30 * Math.sin(a)).toFixed(3)}`;
+  }).join('');
+  await choose('importSvg', `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><path fill="none" stroke="black" stroke-width="0.2" d="${ring}"/></svg>`, 'ring.svg');
+  await until('the ring', `${idle} && !document.querySelector('#disc .raised')`);
+  await click('clearSplits');
+  expect(await count('#segments li') === 1, 'the ring is not one segment');
+  await click('layout');
+  expect((await text('status')).includes('held by less than the minimum web, beside cutout 1'), `status: ${await text('status')}`);
+  expect(await count('#segments li.conflict') === 1 && await count('#disc .conflict') === 1, 'the weak part is not marked');
+  await shoot('14-weak');
 
   expect(cdp.errors.length === 0, `script errors:\n${cdp.errors.join('\n')}`);
   console.log('UI smoke test passed');

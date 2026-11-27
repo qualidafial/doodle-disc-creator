@@ -7,6 +7,8 @@ import (
 	"runtime"
 	"slices"
 	"sync"
+
+	"doodledisc/internal/geom"
 )
 
 // Search limits. The first batch of restarts is quick; each later one may try
@@ -80,6 +82,7 @@ func (s *solver) prepare() {
 		}()
 	}
 	wg.Wait()
+	s.measureLocked()
 	// Two segments also exclude each other where either would be left without a
 	// position for one of its numbers.
 	for i := range s.items {
@@ -92,6 +95,50 @@ func (s *solver) prepare() {
 			s.pair[i][j] = s.pair[j][i].mirrored()
 		}
 	}
+}
+
+// measureLocked settles by exact distances, as Verify measures them, how locked
+// segments bear on each other. They cannot move, and the raster errs on the side
+// of caution, so it alone could rule out an arrangement that is valid.
+func (s *solver) measureLocked() {
+	for i := range s.items {
+		a := &s.items[i]
+		if a.lock == nil {
+			continue
+		}
+		turn := float64(a.shift) * s.g.binDeg()
+		cut := a.source.Rotate(turn)
+		for j := range s.items {
+			b := &s.items[j]
+			if i == j || b.lock == nil {
+				continue
+			}
+			offset := (b.shift - a.shift + s.g.bins) % s.g.bins
+			other := float64(b.shift) * s.g.binDeg()
+			if j > i && s.pair[i][j].has(offset) &&
+				geom.Distance(cut, b.source.Rotate(other)) >= s.p.MinWeb-tol &&
+				geom.Distance(s.rimOf(i), s.rimOf(j)) >= s.p.RimNumberGap-tol {
+				s.pair[i][j].unset(offset)
+				s.pair[j][i].unset((s.g.bins - offset) % s.g.bins)
+			}
+			for k, cands := range b.parts {
+				for c := range cands {
+					near := s.nearSet(i, b.first[k]+c)
+					need := math.Max(s.p.NumberGap, cands[c].dist+s.p.NumberMargin)
+					if near.has(offset) && geom.Distance(cands[c].box.Rotate(other), cut) >= need-tol {
+						near.unset(offset)
+					}
+				}
+			}
+		}
+	}
+}
+
+// rimOf returns the rim marks reserved for locked item i, in the disc frame.
+func (s *solver) rimOf(i int) geom.Region {
+	it := &s.items[i]
+	parts := len(it.source.Polygons())
+	return rimBoxes(room(i, len(s.items), s.p), parts, s.p).Rotate(-*it.lock)
 }
 
 // keepNumbered removes from open the offsets of segment j relative to i at which

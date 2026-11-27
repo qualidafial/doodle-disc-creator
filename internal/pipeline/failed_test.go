@@ -201,6 +201,194 @@ func TestAdjust(t *testing.T) {
 	}
 }
 
+// A layout repaired by hand survives another Lay out with its rotations locked,
+// however tightly it fits.
+func TestRepairSurvivesLayout(t *testing.T) {
+	for _, inOrder := range []bool{true, false} {
+		p := project.Defaults()
+		p.NumbersInOrder = inOrder
+		s, err := New(threeLines, p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		lockTogether(s, 30)
+		_, err = s.Layout()
+		kept(t, s, err)
+
+		// Turn one of the pair off the other by as little as makes it valid, to
+		// an angle off the raster grid.
+		i := lockedNumbers(s)[0] - 1
+		anchors := s.Project.Segments[i].Anchors
+		find := func() *project.Segment {
+			return &s.Project.Segments[slices.IndexFunc(s.Project.Segments, func(sg project.Segment) bool {
+				return reflect.DeepEqual(sg.Anchors, anchors)
+			})]
+		}
+		// Put the third stroke out of the way: it lies half a turn from the
+		// pair, and this far round its rim number is clear of theirs.
+		for j := range s.Project.Segments {
+			if !s.Project.Segments[j].Locked {
+				a := 130.0
+				s.Project.Segments[j].Angle = &a
+			}
+		}
+		s.derive()
+		s.Adjust()
+		angle := 30.013
+		turn := func(a float64) bool {
+			find().Angle = &a
+			s.derive()
+			s.Adjust()
+			return s.Laid
+		}
+		// Coarse steps find the neighbourhood, fine ones the first valid angle.
+		for _, step := range []float64{2, 0.05} {
+			for !turn(angle) {
+				if angle += step; angle > 90 {
+					t.Fatalf("in order %v: never valid: %+v", inOrder, s.Issues)
+				}
+			}
+			if step > 1 {
+				angle -= step
+			}
+		}
+		locks := func() (out []float64) {
+			for _, sg := range s.Project.Segments {
+				if sg.Locked {
+					out = append(out, *sg.Angle)
+				}
+			}
+			slices.Sort(out)
+			return out
+		}
+		want := locks()
+
+		// With only the pair locked, the third may move but the pair may not.
+		for seed := range uint64(3) {
+			s.Project.Seed = seed + 1
+			res, err := s.Layout()
+			if err != nil || !s.Laid {
+				t.Fatalf("in order %v, turned to %g, seed %d: %v %+v", inOrder, angle, seed+1, err, s.Issues)
+			}
+			if got := locks(); !slices.Equal(got, want) {
+				t.Fatalf("in order %v: locks %v became %v (kept %v)", inOrder, want, got, res.Kept)
+			}
+		}
+
+		// With everything locked the layout stays just as it is.
+		for i := range s.Project.Segments {
+			s.Project.Segments[i].Locked = true
+		}
+		s.derive()
+		before := slices.Clone(s.Project.Segments)
+		res, err := s.Layout()
+		if err != nil || !res.Kept || !reflect.DeepEqual(before, s.Project.Segments) {
+			t.Fatalf("in order %v: all locked: %v, %+v", inOrder, err, res)
+		}
+
+		// Even without the stored numbers, the locked rotations lay out.
+		for i := range s.Project.Segments {
+			s.Project.Segments[i].Labels = nil
+		}
+		s.derive()
+		if _, err := s.Layout(); err != nil || !s.Laid {
+			t.Fatalf("in order %v: locked rotations alone: %v %+v", inOrder, err, s.Issues)
+		}
+		all := locks()
+		for _, a := range want {
+			if !slices.Contains(all, a) {
+				t.Errorf("in order %v: lock %g is gone: %v", inOrder, a, all)
+			}
+		}
+	}
+}
+
+// A search that fails leaves a valid layout with locks where it is.
+func TestFailureKeepsLockedLayout(t *testing.T) {
+	s, err := New(threeLines, project.Defaults())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Layout(); err != nil {
+		t.Fatal(err)
+	}
+	before := slices.Clone(s.Project.Segments)
+	// Without locks the failed layout would replace it.
+	if s.holdsLocks() {
+		t.Fatal("holds locks without any")
+	}
+	s.Project.Segments[0].Locked = true
+	before[0].Locked = true
+	s.derive()
+	res, err := s.compromise(s.items(true), 0, errors.New("nothing found"))
+	if err != nil || !res.Kept || !reflect.DeepEqual(before, s.Project.Segments) || s.Project.Failure != nil {
+		t.Errorf("%v, %+v, %+v", err, res, s.Project.Failure)
+	}
+}
+
+// The reason for a failure is saved with the project, until what it concerned
+// changes.
+func TestFailureMessageIsSaved(t *testing.T) {
+	failing := func() *State {
+		s, err := New(threeLines, project.Defaults())
+		if err != nil {
+			t.Fatal(err)
+		}
+		lockTogether(s, 30)
+		_, err = s.Layout()
+		kept(t, s, err)
+		if s.Project.Failure == nil || s.Project.Failure.Message != err.Error() {
+			t.Fatalf("stored %+v, failed with %v", s.Project.Failure, err)
+		}
+		return s
+	}
+	s := failing()
+	message := s.Project.Failure.Message
+	if again := reopen(t, s); again.Project.Failure == nil || again.Project.Failure.Message != message {
+		t.Errorf("after reopening: %+v", again.Project.Failure)
+	}
+	// A browser writes -0 back as 0.
+	zero, negative := 0.0, math.Copysign(0, -1)
+	s.Project.Transform.RotateDeg = negative
+	key := s.Project.LayoutKey()
+	s.Project.Transform.RotateDeg = zero
+	if s.Project.LayoutKey() != key {
+		t.Error("the key tells -0 from 0")
+	}
+
+	for name, change := range map[string]func(*State){
+		"a typed angle": func(s *State) {
+			a := *s.Project.Segments[0].Angle + 1
+			s.Project.Segments[0].Angle = &a
+		},
+		"a lock": func(s *State) {
+			s.Project.Segments[lockedNumbers(s)[0]-1].Locked = false
+		},
+		"a cleared layout": func(s *State) { s.Project.ClearLayout() },
+		"a setting":        func(s *State) { s.Project.Params.MinWeb++ },
+		"the drawing":      func(s *State) { s.Project.Transform.Scale *= 0.9 },
+		"a suppressed piece": func(s *State) {
+			s.Project.Hidden = append(s.Project.Hidden, s.Pieces[0].HiddenPart(s.Project.Transform))
+			s.Project.ClearLayout()
+		},
+		"adjusting": func(s *State) { s.Adjust() },
+		"laying out": func(s *State) {
+			s.Project.Segments[lockedNumbers(s)[0]-1].Locked = false
+			s.derive()
+			if _, err := s.Layout(); err != nil {
+				t.Fatal(err)
+			}
+		},
+	} {
+		s := failing()
+		change(s)
+		s.derive()
+		if s.Project.Failure != nil {
+			t.Errorf("%s did not clear the message", name)
+		}
+	}
+}
+
 // Adjusting an incomplete project does nothing.
 func TestAdjustWithoutLayout(t *testing.T) {
 	s, err := New(threeLines, project.Defaults())
@@ -251,7 +439,8 @@ func TestUnverifiedLayoutIsKept(t *testing.T) {
 		t.Fatalf("got %v", err)
 	}
 	kept(t, s, err)
-	if got := layoutErrors(s); len(got) != 1 || got[0].Code != "layout-weak" || got[0].Disc.Area() <= 0 {
+	if got := layoutErrors(s); len(got) != 1 || got[0].Code != "layout-weak" || got[0].Disc.Area() <= 0 ||
+		!slices.Equal(got[0].Near, []int{1}) {
 		t.Errorf("issues: %+v", got)
 	}
 }

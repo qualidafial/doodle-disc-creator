@@ -91,7 +91,9 @@ type issueView struct {
 	Code    string        `json:"code"`
 	Segment int           `json:"segment"`
 	// Other is the second segment of a conflict between two.
-	Other   int    `json:"other,omitempty"`
+	Other int `json:"other,omitempty"`
+	// Near is the segments next to a problem of the whole disc.
+	Near    []int  `json:"near,omitempty"`
 	Message string `json:"message"`
 	// Area is the part at fault in the drawing, and Disc that on the disc.
 	Area string `json:"area,omitempty"`
@@ -150,7 +152,7 @@ func buildView(s *pipeline.State, result any) view {
 	}
 	for _, i := range s.Issues {
 		v.Issues = append(v.Issues, issueView{Level: i.Level, Code: i.Code, Segment: i.Segment, Other: i.Other,
-			Message: i.Message, Area: pathData(i.Region), Disc: pathData(i.Disc)})
+			Near: i.Near, Message: i.Message, Area: pathData(i.Region), Disc: pathData(i.Disc)})
 	}
 	return v
 }
