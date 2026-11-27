@@ -292,11 +292,13 @@ function renderDrawing() {
       }
     });
   }
-  if (mode() === 'cut') applyZoom();
+  if (zoomable()) applyZoom();
   svg.classList.toggle('cut', mode() === 'cut');
   svg.classList.toggle('move', mode() === 'move');
   $('modeHelp').textContent = {
-    select: 'Click pieces to select them, then merge, separate or suppress them. Delete suppresses.',
+    select: 'Click pieces to select them, then merge, separate or suppress them. Delete suppresses. Shift-drag a '
+      + 'box to add pieces: left to right takes those wholly inside it, right to left any it touches. Scroll to '
+      + 'zoom; middle-drag to pan.',
     cut: 'Click a line to cut it, or drag across lines and filled shapes to cut all that you cross. Drag a cut '
       + 'point or the end of a cut line to move it; click a cut point or line to remove it. Scroll to zoom; '
       + 'middle-drag or Shift-drag to pan.',
@@ -304,7 +306,9 @@ function renderDrawing() {
   }[mode()];
 }
 
-// Cut mode can zoom in: k is the magnification and x, y the corner of the view.
+// Select and Cut modes can zoom in: k is the magnification and x, y the corner
+// of the view. In Move mode the wheel resizes the art instead.
+const zoomable = () => mode() !== 'move';
 const maxZoom = 20;
 const unzoomed = () => ({ k: 1, x: 0, y: 0 });
 let zoom = unzoomed();
@@ -591,6 +595,60 @@ function strokesCrossed(a, b) {
   });
 }
 
+// boxBetween returns the rectangle with opposite corners at a and b.
+const boxBetween = (a, b) => ({
+  left: Math.min(a.x, b.x), right: Math.max(a.x, b.x), bottom: Math.min(a.y, b.y), top: Math.max(a.y, b.y),
+});
+
+// touches reports whether any part of the filled outline in path data d lies in
+// the box.
+function touches(d, box) {
+  const rings = d.split('M').slice(1).map((ring) => {
+    const n = ring.match(/-?[\d.]+/g).map(Number);
+    return Array.from({ length: n.length / 2 }, (_, i) => ({ x: n[2 * i], y: n[2 * i + 1] }));
+  });
+  // Whether an edge of the outline meets the box, and whether the outline
+  // surrounds a corner of it, which finds a box wholly within the shape.
+  let surrounded = false;
+  for (const ring of rings) {
+    for (let i = 0; i < ring.length; i++) {
+      const a = ring[i], b = ring[(i + 1) % ring.length];
+      // Clip the edge to the box: lo and hi are the fractions along it that
+      // remain inside all four sides.
+      let lo = 0, hi = 1;
+      for (const [out, step] of [
+        [box.left - a.x, a.x - b.x], [a.x - box.right, b.x - a.x],
+        [box.bottom - a.y, a.y - b.y], [a.y - box.top, b.y - a.y],
+      ]) {
+        if (step === 0) { if (out > 0) hi = -1; }
+        else if (step < 0) lo = Math.max(lo, -out / step);
+        else hi = Math.min(hi, -out / step);
+      }
+      if (lo <= hi) return true;
+      if ((a.y > box.bottom) !== (b.y > box.bottom)
+        && box.left < a.x + ((box.bottom - a.y) / (b.y - a.y)) * (b.x - a.x)) surrounded = !surrounded;
+    }
+  }
+  return surrounded;
+}
+
+// boxed lists the pieces a selection box takes: dragged left to right, those
+// wholly inside it; right to left, any it touches.
+function boxed(from, to) {
+  const box = boxBetween(from, to);
+  return [...$('drawing').querySelectorAll('.piece')].filter((path) => {
+    if (to.x < from.x) return touches(view.pieces[path.dataset.piece].cutout, box);
+    const b = path.getBBox();
+    return b.x >= box.left && b.x + b.width <= box.right && b.y >= box.bottom && b.y + b.height <= box.top;
+  }).map((path) => +path.dataset.piece);
+}
+
+// pick toggles the selection of piece k.
+function pick(k) {
+  if (!selected.delete(k)) selected.add(k);
+  if (view.pieces[k].segment >= 0) step = view.pieces[k].segment;
+}
+
 // A line drawn across several shapes is stored once per shape, with equal ends.
 const sameLine = (c, d) => c.a.x === d.a.x && c.a.y === d.a.y && c.b.x === d.b.x && c.b.y === d.b.y;
 
@@ -675,7 +733,7 @@ function moveFillCut(index, end, to) {
 
 $('drawing').addEventListener('pointerdown', (e) => {
   if (!view || busy) return;
-  if (mode() === 'cut' && (e.button === 1 || (e.button === 0 && e.shiftKey))) {
+  if (zoomable() && (e.button === 1 || (mode() === 'cut' && e.button === 0 && e.shiftKey))) {
     e.preventDefault(); // no autoscroll on the middle button
     $('drawing').setPointerCapture(e.pointerId);
     drag = { pan: { ...zoom }, screen: { x: e.clientX, y: e.clientY }, pixels: $('drawing').getScreenCTM().a };
@@ -684,17 +742,18 @@ $('drawing').addEventListener('pointerdown', (e) => {
   if (e.button !== 0) return;
   const at = paperPoint(e);
   const data = e.target.dataset;
-  if (mode() === 'select') {
+  if (mode() === 'select' && !e.shiftKey) {
     if (data.piece === undefined) selected.clear();
-    else {
-      const k = +data.piece;
-      if (!selected.delete(k)) selected.add(k);
-      if (view.pieces[k].segment >= 0) step = view.pieces[k].segment;
-    }
+    else pick(+data.piece);
     render();
     return;
   }
   $('drawing').setPointerCapture(e.pointerId);
+  if (mode() === 'select') {
+    // A Shift-drag draws a selection box; a Shift-click picks one piece.
+    drag = { box: true, start: at, screen: { x: e.clientX, y: e.clientY }, piece: data.piece };
+    return;
+  }
   drag = { start: at, screen: { x: e.clientX, y: e.clientY } };
   if (mode() !== 'cut') return;
   // Whether these are clicks or drags shows when the pointer is released.
@@ -713,7 +772,16 @@ $('drawing').addEventListener('pointermove', (e) => {
   const at = paperPoint(e);
   const g = $('drawing').firstChild;
   drag.moved ||= Math.hypot(e.clientX - drag.screen.x, e.clientY - drag.screen.y) > 4;
-  if (mode() === 'move') {
+  if (drag.box) {
+    if (!drag.moved) return;
+    const b = boxBetween(drag.start, at);
+    drag.rubber ??= el('rect', {}, g);
+    // The two kinds of box look different while being drawn.
+    drag.rubber.setAttribute('class', `marquee ${at.x < drag.start.x ? 'touch' : 'enclose'}`);
+    for (const [k, v] of Object.entries({ x: b.left, y: b.bottom, width: b.right - b.left, height: b.top - b.bottom })) {
+      drag.rubber.setAttribute(k, v);
+    }
+  } else if (mode() === 'move') {
     g.querySelector('.art').setAttribute('transform', `translate(${at.x - drag.start.x} ${at.y - drag.start.y})`);
   } else if (movingCut()) {
     if (drag.moved) dragCut(at);
@@ -733,6 +801,13 @@ $('drawing').addEventListener('pointerup', (e) => {
   }
   const at = paperPoint(e);
   const moved = drag.moved || Math.hypot(e.clientX - drag.screen.x, e.clientY - drag.screen.y) > 4;
+  if (drag.box) {
+    const { start, piece } = drag;
+    drag = null;
+    if (moved) for (const k of boxed(start, at)) selected.add(k);
+    else if (piece !== undefined) pick(+piece);
+    return render();
+  }
   if (movingCut()) {
     if (moved) dragCut(at);
     const held = drag;
@@ -781,9 +856,9 @@ $('drawing').addEventListener('pointerup', (e) => {
 
 let wheelScale = 1, wheelTimer;
 $('drawing').addEventListener('wheel', (e) => {
-  if (!view || mode() === 'select') return;
+  if (!view) return;
   e.preventDefault();
-  if (mode() === 'cut') {
+  if (zoomable()) {
     // Some browsers report lines rather than pixels.
     if (!drag) zoomAt(e, Math.exp(-e.deltaY * (e.deltaMode === 1 ? 16 : 1) * 0.002));
     return;

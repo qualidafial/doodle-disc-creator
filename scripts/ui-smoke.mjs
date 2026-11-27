@@ -277,6 +277,80 @@ async function main() {
 
   // Select two pieces and merge them.
   await evaluate("document.querySelector('input[value=select]').click()");
+
+  // Shift-drag selects by box: left to right what it encloses, right to left
+  // what it touches.
+  const screen = (selector) => evaluate(`[...document.querySelectorAll('${selector}')].map((p) => {
+    const r = p.getBoundingClientRect();
+    return { left: r.left, right: r.right, top: r.top, bottom: r.bottom };
+  })`);
+  const shiftDrag = async (a, b, name) => {
+    const send = (type, p) => cdp.send('Input.dispatchMouseEvent',
+      { type, x: p.x, y: p.y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1, modifiers: 8 });
+    await send('mousePressed', a);
+    await send('mouseMoved', b);
+    if (name) await shoot(name);
+    await send('mouseReleased', b);
+  };
+  const clear = () => evaluate("document.getElementById('drawing').dispatchEvent(new PointerEvent('pointerdown', { button: 0, bubbles: true }))");
+  const all = await screen('#drawing .piece');
+  const art = {
+    left: Math.min(...all.map((r) => r.left)) - 8, right: Math.max(...all.map((r) => r.right)) + 8,
+    top: Math.min(...all.map((r) => r.top)) - 8, bottom: Math.max(...all.map((r) => r.bottom)) + 8,
+  };
+  const topLeft = { x: art.left, y: art.top }, bottomRight = { x: art.right, y: art.bottom };
+  for (const [a, b] of [[topLeft, bottomRight], [bottomRight, topLeft]]) {
+    await shiftDrag(a, b);
+    expect(await count('#drawing .piece.selected') === pieces, 'a box around the art did not select all of it');
+    await clear();
+    expect(await count('#drawing .piece.selected') === 0, 'clicking empty space did not clear the selection');
+  }
+  // The left half of the art encloses some pieces and touches more.
+  const half = { x: (art.left + art.right) / 2, y: art.bottom };
+  await shiftDrag(topLeft, half, '5d-enclose');
+  const enclosed = await count('#drawing .piece.selected');
+  await clear();
+  await shiftDrag(half, topLeft, '5e-touch');
+  const touched = await count('#drawing .piece.selected');
+  expect(enclosed > 0 && enclosed < touched && touched < pieces, `half box: ${enclosed} enclosed, ${touched} touched of ${pieces}`);
+  await clear();
+  // A small box inside one cutout touches it without enclosing anything.
+  const inside = await evaluate(`(() => {
+    const path = document.querySelector('#drawing .piece');
+    const r = path.getBoundingClientRect();
+    for (let y = r.top; y < r.bottom; y += 2) {
+      for (let x = r.left; x < r.right; x += 2) {
+        if ([[0, 0], [7, 0], [0, 7], [7, 7]].every(([dx, dy]) => document.elementFromPoint(x + dx, y + dy) === path)) return { x, y };
+      }
+    }
+  })()`);
+  expect(inside, 'no room for a box inside a cutout');
+  const corner = { x: inside.x + 6, y: inside.y + 6 };
+  await shiftDrag(inside, corner);
+  expect(await count('#drawing .piece.selected') === 0, 'a box inside a cutout enclosed it');
+  await shiftDrag(corner, inside);
+  expect(await count('#drawing .piece.selected') >= 1, 'a box inside a cutout did not touch it');
+  // Shift-click toggles one piece, keeping the rest of the selection.
+  const held = await count('#drawing .piece.selected');
+  await shiftDrag(inside, inside);
+  expect(await count('#drawing .piece.selected') === held - 1, 'Shift-click did not toggle the piece');
+  await clear();
+  // The wheel zooms here too, and a box lands where drawn.
+  // Zoom about the smallest piece, so that it stays in view.
+  const size = (r) => (r.right - r.left) * (r.bottom - r.top);
+  const small = all.reduce((best, r, i) => (size(r) < size(all[best]) ? i : best), 0);
+  const middleOfSmall = { x: (all[small].left + all[small].right) / 2, y: (all[small].top + all[small].bottom) / 2 };
+  await wheel(middleOfSmall, -300);
+  await until('the zoom in select mode', `document.getElementById('drawing').viewBox.baseVal.width < ${full.width * 0.7}`);
+  const near2 = (await screen('#drawing .piece'))[small];
+  expect(near2.right - near2.left > (all[small].right - all[small].left) * 1.5, 'the piece did not grow');
+  await shiftDrag({ x: near2.left - 3, y: near2.top - 3 }, { x: near2.right + 3, y: near2.bottom + 3 });
+  expect(await evaluate(`document.querySelectorAll('#drawing .piece')[${small}].classList.contains('selected')`), 'a box in the zoomed view missed the piece');
+  expect((await box()).width < full.width * 0.7, 'selecting reset the zoom');
+  await clear();
+  await wheel(middleOfSmall, 900);
+  await until('zooming out in select mode', `Math.abs(document.getElementById('drawing').viewBox.baseVal.width - ${full.width}) < 1e-3`);
+
   const numbers = await count('#segments li');
   await evaluate("document.querySelectorAll('#segments li')[0].dispatchEvent(new MouseEvent('click', { bubbles: true }))");
   await evaluate("document.querySelectorAll('#segments li')[1].dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: true }))");

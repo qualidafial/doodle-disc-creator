@@ -52,6 +52,10 @@ svg * { vector-effect: non-scaling-stroke; }
 .fillcut { stroke: #000; stroke-width: 2.5; stroke-dasharray: 5 3; pointer-events: none; }
 .fillcut-target { stroke: transparent; stroke-width: 12; cursor: pointer; }
 .rubber { stroke: var(--accent); stroke-width: 2; stroke-dasharray: 4 3; }
+/* Selection boxes: solid takes what it encloses, dashed what it touches. */
+.marquee { stroke-width: 1.5; fill-opacity: .12; pointer-events: none; }
+.marquee.enclose { fill: var(--accent); stroke: var(--accent); }
+.marquee.touch { fill: #1a9b50; stroke: #1a9b50; stroke-dasharray: 4 3; }
 .issue { pointer-events: none; fill-opacity: .5; }
 .issue.error { fill: #e00; stroke: #e00; stroke-width: 2; }
 .issue.warning { fill: #f80; stroke: #c60; }
