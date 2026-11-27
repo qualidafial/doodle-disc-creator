@@ -81,7 +81,7 @@ On the test drawings all but one or two segments can be left alone. To repair th
 Locked angles are used exactly as typed. A valid layout with locks is never traded for a failed one, nor for smaller digits: **Lay out** keeps it, says so, and with every rotation locked changes nothing.
 - **Cut**, merge, **Suppress**, move or resize, or change a setting. Each discards the layout, so lay out again.
 
-If the split itself rules a layout out (an island, a segment beyond the cutout limit, or one running into its own rim mark), a layout is shown too, but that fault has to be fixed in the drawing. **Auto-fit** does not produce a failed layout; it leaves the drawing where it was.
+If the split itself rules a layout out (an island, a segment beyond the cutout limit, or one running into its own rim mark), a layout is shown too, but no layout can be valid until that fault is fixed in the drawing. **Issues** lists it once, and both the drawing and the disc view mark it. **Auto-fit** does not produce a failed layout; it leaves the drawing where it was.
 
 ### Art in the rim band
 

@@ -33,6 +33,7 @@ Dependencies: `github.com/ctessum/go.clipper`, `github.com/rclancey/go-earcut`. 
 - Use `Project.Effective()` for anything drawn from a stored layout: digits may have been auto-shrunk.
 - Layout is deterministic for a given project and seed. Parallel restarts run in fixed batches, including those of `layout.Compromise`.
 - A stored layout may be invalid (`State.Placed` without `State.Laid`), with overlapping cutouts: show it, never export it.
+- A fault of the split that `Verify` would report again appears once, as the split issue with a disc area (`showFaultsOnDisc`). A new split error needs a `Region` and, if `Verify` sees it too, a case there.
 - Failure messages pass segment numbers as `segNo`, so they can follow the renumbering of a failed layout.
 - Locked angles reach the output unrounded. In the solver, a locked item's `source`, rasters and number boxes are pre-turned by its off-grid remainder; use `angleAt`, not `angleOf`, for results.
 - `Project.Failure` is valid only for the `LayoutKey` stored with it. Anything new that a layout depends on belongs in that key.

@@ -562,10 +562,44 @@ async function main({ cdp, evaluate, until, idle, text, count, click, expect, sh
   const own = await text('issues');
   expect(/runs into its own rim number, tick or arrow/.test(own) && /add a cut/.test(own), `issues: ${own}`);
   expect(await count('#drawing .issue.error') > 0, 'the overlap is not shown in the drawing');
-  await click('layout');
-  expect((await text('status')).includes('fix this before laying out') && await disabled('exportStl'), `own rim: ${await text('status')}`);
-  expect(await count('#segments li.conflict') > 0, 'the segment at fault is not marked');
+  // A layout is shown all the same. The fault of the split is listed once, and
+  // marked on both views.
+  const blocked = async (what, fault) => {
+    await click('layout');
+    const status = await text('status');
+    const note = await text('discNote');
+    expect(status.startsWith('no layout can be valid until this is fixed: segment') && status.includes('closest placement'), `${what}: ${status}`);
+    expect(!/before laying out/i.test(status + note), `${what}: ${status} / ${note}`);
+    expect(note.includes('Edit the split, or move or scale the drawing'), `${what}: ${note}`);
+    expect(await disabled('exportStl') && await count('#disc .raised') === await count('#segments li'), `${what}: no layout, or export not blocked`);
+    const errors = await evaluate("[...document.querySelectorAll('#issues li.error')].map((li) => li.textContent)");
+    expect(errors.length > 0 && errors.every((e) => fault.test(e)) && new Set(errors).size === errors.length, `${what}: issues: ${errors.join('; ')}`);
+    expect(note.includes(`${errors.length} ${errors.length === 1 ? 'error' : 'errors'}, shown in red`), `${what}: ${errors.length} issues, ${note}`);
+    expect(await count('#disc .conflict') === errors.length && await count('#drawing .issue.error') === errors.length, `${what}: not marked on both views`);
+    expect(await count('#segments li.conflict') === errors.length, `${what}: the segment at fault is not marked`);
+    await evaluate("document.querySelector('#issues li.error').click()");
+    expect(await count('#segments li.selected') === 1 && await count('#segments li.selected.conflict') === 1, `${what}: clicking did not select the segment`);
+    await new Promise((r) => setTimeout(r, 500));
+  };
+  await blocked('own rim', /runs into its own rim number, tick or arrow.*add a cut there, or move or scale/);
   await shoot('16-own-rim');
+  // Too far out for any cutout.
+  for (const [name, v] of Object.entries({ scale: await transform('scale'), dx: await transform('dx'), dy: await transform('dy') })) {
+    await setTransform(name, v * 1.15);
+  }
+  await click('layout');
+  const beyond = await evaluate("[...document.querySelectorAll('#issues li.error')].map((li) => li.textContent)");
+  expect(beyond.filter((e) => /beyond the 57\.0 mm/.test(e)).length === beyond.filter((e) => /^segment \d+ reaches/.test(e)).length, `outside: ${beyond.join('; ')}`);
+  expect(!beyond.some((e) => /segment \d+ reaches beyond/.test(e)), `outside, listed twice: ${beyond.join('; ')}`);
+  expect((await text('status')).startsWith('no layout can be valid') && await count('#disc .conflict') > 0, `outside: ${await text('status')}`);
+  await shoot('17-outside');
+  // Uncut loops enclose islands.
+  await choose('importSvg', svg, 'face.svg');
+  await until('the face again', `${idle} && document.querySelectorAll('#segments li').length > 3`);
+  await click('clearSplits');
+  await evaluate("document.querySelector('input[value=select]').click()");
+  await blocked('island', /encloses material that would fall out; add a cut/);
+  await shoot('18-island');
 
   expect(cdp.errors.length === 0, `script errors:\n${cdp.errors.join('\n')}`);
   console.log('UI smoke test passed');

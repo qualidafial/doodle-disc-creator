@@ -152,8 +152,11 @@ async function turn(index, degrees) {
   if (now >= 0 && now !== index) say(`Segment ${index + 1} is now number ${now + 1}, to keep the numbers in order · ${summary()}`);
 }
 
-// conflicts lists the problems of the layout on show.
-const conflicts = () => view.issues.filter((i) => i.level === 'error' && i.code.startsWith('layout-'));
+// ofLayout tells a problem of the layout from one of the split.
+const ofLayout = (issue) => issue.code.startsWith('layout-');
+// conflicts lists the errors marked on the layout on show: its own, and those
+// of the split.
+const conflicts = () => view.issues.filter((i) => i.level === 'error' && (ofLayout(i) || i.disc));
 // named lists the numbers of the segments an issue concerns.
 const named = (issue) => [issue.segment, issue.other, ...(issue.near ?? [])].filter(Boolean);
 // conflicting is the segments, counted from 0, that the problems involve.
@@ -517,12 +520,15 @@ function renderDisc() {
       el('title', {}, path).textContent = issue.message;
     }
   }
-  const faults = view.placed ? conflicts().length : 0;
+  const faults = view.placed ? conflicts() : [];
   const failure = view.project.failure?.message;
+  // Another angle cannot mend a fault of the split.
+  const advice = faults.some(ofLayout)
+    ? 'Type another angle, edit the split or lay out again.'
+    : 'Edit the split, or move or scale the drawing, then lay out again.';
   const note = [
     failure && `${failure[0].toUpperCase()}${failure.slice(1)}.`,
-    faults && `${faults} layout ${faults === 1 ? 'error' : 'errors'}, shown in red; export is blocked. `
-      + 'Type another angle, edit the split or lay out again.',
+    faults.length && `${faults.length} ${faults.length === 1 ? 'error' : 'errors'}, shown in red; export is blocked. ${advice}`,
   ].filter(Boolean).join(' ');
   $('discNote').hidden = !note;
   $('discNote').textContent = note;

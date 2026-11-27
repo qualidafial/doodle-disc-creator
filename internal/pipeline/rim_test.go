@@ -1,7 +1,6 @@
 package pipeline
 
 import (
-	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -99,18 +98,5 @@ func TestOwnRimMarkIsReported(t *testing.T) {
 	if len(blamed) == 0 || blamed[0].Level != segment.Error || blamed[0].Region.Area() <= 0 ||
 		!strings.Contains(blamed[0].Message, "add a cut") {
 		t.Fatalf("issues: %+v", s.Issues)
-	}
-	_, err = s.Layout()
-	var failed *LayoutError
-	if !errors.As(err, &failed) || !strings.Contains(err.Error(), "fix this before laying out: segment") ||
-		!strings.Contains(err.Error(), "its own rim number") {
-		t.Fatalf("got %v", err)
-	}
-	// A layout is still shown, with the segment at fault marked.
-	if !s.Placed || s.Laid || !slices.ContainsFunc(layoutErrors(s), func(i segment.Issue) bool { return i.Code == "layout-rim-cut" }) {
-		t.Errorf("placed %v, laid %v: %+v", s.Placed, s.Laid, s.Issues)
-	}
-	if _, err := s.Plate(); err == nil {
-		t.Error("exported")
 	}
 }

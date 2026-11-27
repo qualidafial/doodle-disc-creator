@@ -73,6 +73,9 @@ func (s *State) derive() {
 	// A layout made for other cutouts cannot be shown at all.
 	stale := slices.ContainsFunc(problems, func(i segment.Issue) bool { return i.Code == "stale" })
 	s.Placed, s.Laid = !stale, len(problems) == 0
+	if s.Placed {
+		problems = s.showFaultsOnDisc(pl, problems)
+	}
 	for _, i := range problems {
 		i.Code = "layout-" + i.Code
 		if stale {
@@ -90,6 +93,39 @@ func (s *State) derive() {
 		}
 		s.Issues = append(s.Issues, segment.Issue{Level: segment.Warning, Code: "shrunk", Message: msg})
 	}
+}
+
+// showFaultsOnDisc marks the errors of the split, already listed, on the disc of
+// a layout too, and returns the layout's problems without those that only report
+// the same faults again.
+func (s *State) showFaultsOnDisc(pl []layout.Placement, problems []segment.Issue) []segment.Issue {
+	listed := map[string]bool{}
+	var islands []geom.Region
+	for k := range s.Issues {
+		i := &s.Issues[k]
+		if i.Level != segment.Error {
+			continue
+		}
+		i.Disc = i.Region.Rotate(-pl[i.Segment-1].Angle)
+		listed[fmt.Sprint(i.Code, i.Segment)] = true
+		if i.Code == "island" {
+			islands = append(islands, i.Disc)
+		}
+	}
+	// Allows for rounding in the outline of an island.
+	enclosed := geom.Offset(geom.Union(islands...), 0.1)
+	return slices.DeleteFunc(problems, func(i segment.Issue) bool {
+		switch i.Code {
+		case "outside":
+			return listed[fmt.Sprint("outside", i.Segment)]
+		case "rim-cut":
+			return i.Other == 0 && listed[fmt.Sprint("own-rim", i.Segment)]
+		case "weak":
+			// An island is held by nothing, but the disc may be weak elsewhere.
+			return len(islands) > 0 && geom.Difference(i.Disc, enclosed).Area() < 0.01
+		}
+		return false
+	})
 }
 
 // New imports a drawing, fits it to the art area and suggests a split.
@@ -309,7 +345,8 @@ func (s *State) check() []segment.Issue {
 func (s *State) blocked() error {
 	for _, i := range s.check() {
 		if i.Level == segment.Error {
-			return fmt.Errorf("fix this before laying out: %s", i.Message)
+			// A layout is shown all the same, so say what it is worth.
+			return fmt.Errorf("no layout can be valid until this is fixed: %s", i.Message)
 		}
 	}
 	return nil

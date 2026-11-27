@@ -70,7 +70,8 @@ func Check(groups []Group, p project.Params) []Issue {
 		}
 		if r := g.Cutout.MaxRadius(); r > reach+0.01 {
 			out = append(out, Issue{Level: Error, Code: "outside", Segment: n,
-				Message: fmt.Sprintf("segment %d reaches radius %.1f mm, beyond the %.1f mm that cutouts may reach", n, r, reach)})
+				Message: fmt.Sprintf("segment %d reaches radius %.1f mm, beyond the %.1f mm that cutouts may reach; move or scale the drawing", n, r, reach),
+				Region:  geom.Difference(g.Cutout, geom.Region{geom.Circle(geom.Pt{}, reach, 360)})})
 		}
 	}
 	return out

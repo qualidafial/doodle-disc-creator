@@ -86,7 +86,8 @@ func Verify(items []Item, pl []Placement, p project.Params) []segment.Issue {
 		for j, b := range ps {
 			if inReach(a.cut) && meetsRim(a.cut, b.rim, p) {
 				if i == j {
-					bad(i+1, 0, "rim-cut", crowded(a.cut, b.rim), "segment %d runs into its own rim mark; cut it there", i+1)
+					bad(i+1, 0, "rim-cut", crowded(a.cut, b.rim),
+						"segment %d runs into its own rim mark; add a cut there, or move or scale the drawing", i+1)
 				} else {
 					bad(i+1, j+1, "rim-cut", crowded(a.cut, b.rim), "cutout %d runs into rim mark %d", i+1, j+1)
 				}

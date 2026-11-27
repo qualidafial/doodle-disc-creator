@@ -445,36 +445,102 @@ func TestUnverifiedLayoutIsKept(t *testing.T) {
 	}
 }
 
-// A fault of the split rules a layout out, but one is shown all the same.
+// A fault of the split rules a layout out, but one is shown all the same. The
+// fault is listed once, and marked on the disc as well as in the drawing.
 func TestBlockedLayoutIsShown(t *testing.T) {
-	svg := `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
-<g fill="none" stroke="black"><circle cx="30" cy="30" r="8"/><path d="M60 70H80"/></g></svg>`
-	s, err := New(svg, project.Defaults())
-	if err != nil {
-		t.Fatal(err)
+	for _, tc := range []struct {
+		code, svg string
+		spoil     func(*State)
+	}{
+		{"island", `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+<g fill="none" stroke="black"><circle cx="30" cy="30" r="8"/><path d="M60 70H80"/></g></svg>`,
+			// Uncut, the circle encloses an island.
+			func(s *State) {
+				s.Project.StrokeCuts, s.Project.Segments = nil, nil
+				s.derive()
+			}},
+		{"outside", sideLines, func(s *State) { resize(s, 1.25, 0) }},
+		{"own-rim", sideLines, func(s *State) { resize(s, 1.1, 90) }},
+	} {
+		t.Run(tc.code, func(t *testing.T) {
+			s, err := New(tc.svg, project.Defaults())
+			if err != nil {
+				t.Fatal(err)
+			}
+			tc.spoil(s)
+			_, err = s.Layout()
+			var failed *LayoutError
+			if !errors.As(err, &failed) || !strings.HasPrefix(err.Error(), "no layout can be valid until this is fixed: segment") {
+				t.Fatalf("got %v", err)
+			}
+			if !s.Placed || s.Laid {
+				t.Fatalf("placed %v, laid %v: %+v", s.Placed, s.Laid, s.Issues)
+			}
+			for _, state := range []*State{s, reopen(t, s)} {
+				faulty := map[int]bool{}
+				named := false
+				for _, i := range state.Issues {
+					if i.Code != tc.code {
+						continue
+					}
+					faulty[i.Segment] = true
+					named = named || strings.HasSuffix(err.Error(), i.Message)
+					if i.Level != segment.Error || i.Region.Area() <= 0 || i.Disc.Area() <= 0 {
+						t.Errorf("not marked on both views: %+v", i)
+					}
+				}
+				if len(faulty) == 0 || !named {
+					t.Fatalf("%q is not among %+v", err, state.Issues)
+				}
+				// The layout does not report the same fault again.
+				again := map[string]string{"island": "layout-weak", "outside": "layout-outside", "own-rim": "layout-rim-cut"}[tc.code]
+				for _, i := range layoutErrors(state) {
+					if i.Code == again && (i.Segment == 0 || faulty[i.Segment] && i.Other == 0) {
+						t.Errorf("listed twice: %s", i.Message)
+					}
+				}
+			}
+			if _, err := s.Plate(); err == nil {
+				t.Error("exported")
+			}
+		})
 	}
-	// Uncut, the circle encloses an island.
-	s.Project.StrokeCuts, s.Project.Segments = nil, nil
-	s.derive()
-	_, err = s.Layout()
-	var failed *LayoutError
-	if !errors.As(err, &failed) || !strings.Contains(err.Error(), "fix this before laying out: segment") {
-		t.Fatalf("got %v", err)
+}
+
+// Only reports of a fault already listed are dropped.
+func TestFaultsShowOnce(t *testing.T) {
+	square := func(x float64) geom.Region {
+		return geom.Region{geom.Box(geom.Pt{X: x}, geom.Pt{X: x + 4, Y: 4})}
 	}
-	if !s.Placed {
-		t.Fatalf("not placed: %+v", s.Issues)
+	s := &State{Issues: []segment.Issue{
+		{Level: segment.Error, Code: "island", Segment: 1, Region: square(10)},
+		{Level: segment.Error, Code: "own-rim", Segment: 2, Region: square(20)},
+		{Level: segment.Warning, Code: "fragile", Segment: 3, Region: square(30)},
+	}}
+	problems := []segment.Issue{
+		{Code: "weak", Disc: square(10)},
+		{Code: "rim-cut", Segment: 2},
+		{Code: "rim-cut", Segment: 2, Other: 1},
+		{Code: "rim-cut", Segment: 1},
+		{Code: "outside", Segment: 2},
+		{Code: "web", Segment: 1, Other: 2},
 	}
-	var island int
-	for _, i := range s.Issues {
-		if i.Code == "island" {
-			island = i.Segment
-		}
+	pl := []layout.Placement{{}, {Angle: 90}, {}}
+	kept := s.showFaultsOnDisc(pl, slices.Clone(problems))
+	if !reflect.DeepEqual(kept, problems[2:]) {
+		t.Errorf("kept %+v", kept)
 	}
-	if want := fmt.Sprintf("segment %d encloses", island); !strings.Contains(err.Error(), want) {
-		t.Errorf("%q does not name segment %d", err, island)
+	// On the disc each fault is where its segment's rotation puts it.
+	if got := s.Issues[1].Disc.Bounds().Center(); got.Dist(geom.Pt{X: 22, Y: 2}.Rotate(-90)) > 1e-9 {
+		t.Errorf("own-rim marked at %v", got)
 	}
-	if _, err := s.Plate(); err == nil {
-		t.Error("exported with an island")
+	if s.Issues[2].Disc != nil {
+		t.Error("a warning is marked on the disc")
+	}
+	// A disc that is weak elsewhere too still says so.
+	weak := []segment.Issue{{Code: "weak", Disc: append(square(10), square(40)...)}}
+	if got := s.showFaultsOnDisc(pl, weak); len(got) != 1 {
+		t.Error("lost a weak part that no island explains")
 	}
 }
 
