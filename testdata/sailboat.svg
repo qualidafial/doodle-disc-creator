@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="100mm" height="100mm">
+  <g fill="none" stroke="black" stroke-width="1" stroke-linecap="round" stroke-linejoin="round">
+    <!-- sails -->
+    <path d="M 52 10 C 70 25, 80 44, 82 62 L 52 62 Z"/>
+    <path d="M 46 22 L 46 62 L 20 62 C 28 48, 37 34, 46 22 Z"/>
+    <!-- hull -->
+    <path d="M 12 69 L 88 69 L 76 83 L 26 83 Z"/>
+    <!-- gulls -->
+    <path d="M 70 14 q 5 -6 9 0 q 4 -6 9 0"/>
+    <!-- waves -->
+    <path d="M 12 91 q 6.5 -7 13 0 t 13 0 t 13 0 t 13 0 t 13 0 t 13 0"/>
+  </g>
+  <!-- sun -->
+  <circle cx="19" cy="20" r="7"/>
+</svg>

@@ -9,12 +9,13 @@ go build ./cmd/doodledisc && ./doodledisc serve
 go test ./...                    # a few minutes; pipeline tests run real layouts
 go vet ./... && gofmt -l .
 scripts/ui-smoke.mjs [shot-dir]  # run after changing internal/server or web/
+scripts/screenshots.mjs          # regenerate the README images (docs/images) after visible UI changes
 LAYOUT_BENCH=1 go test -run LayoutBenchmark -timeout 60m -v ./internal/pipeline  # before and after search changes
 ```
 
 ## Layout
 
-`cmd/doodledisc`, `internal/{project,svgimport,geom,segment,font,layout,mesh,pipeline,server}`, UI in `internal/server/web` (embedded; vanilla JS, no build step), sample art in `testdata/`.
+`cmd/doodledisc`, `internal/{project,svgimport,geom,segment,font,layout,mesh,pipeline,server}`, UI in `internal/server/web` (embedded; vanilla JS, no build step), sample art in `testdata/`. The browser scripts share `scripts/browser.mjs`.
 
 Dependencies: `github.com/ctessum/go.clipper`, `github.com/rclancey/go-earcut`. Nothing else.
 

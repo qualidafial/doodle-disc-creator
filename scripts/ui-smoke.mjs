@@ -4,122 +4,10 @@
 //   scripts/ui-smoke.mjs [screenshot-dir]
 //
 // Needs Go, Node 22+ and Chromium (override with CHROMIUM=/path/to/browser).
-import { spawn, execFileSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join, dirname } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { drive } from './browser.mjs';
 
-const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-const shots = process.argv[2];
-const work = mkdtempSync(join(tmpdir(), 'doodledisc-ui-'));
-const children = [];
-
-function start(command, args, pattern) {
-  const child = spawn(command, args, { stdio: ['ignore', 'pipe', 'pipe'] });
-  children.push(child);
-  return new Promise((resolve, reject) => {
-    let log = '';
-    const read = (data) => {
-      log += data;
-      const match = log.match(pattern);
-      if (match) resolve(match[1]);
-    };
-    child.stdout.on('data', read);
-    child.stderr.on('data', read);
-    child.on('error', reject);
-    child.on('exit', (code) => reject(new Error(`${command} exited (${code}):\n${log}`)));
-    setTimeout(() => reject(new Error(`${command} did not start:\n${log}`)), 30000).unref();
-  });
-}
-
-async function connect(url) {
-  const ws = new WebSocket(url);
-  await new Promise((resolve, reject) => { ws.onopen = resolve; ws.onerror = reject; });
-  let id = 0;
-  const waiting = new Map();
-  const errors = [];
-  ws.onmessage = ({ data }) => {
-    const msg = JSON.parse(data);
-    if (msg.id) {
-      const { resolve, reject } = waiting.get(msg.id);
-      waiting.delete(msg.id);
-      return msg.error ? reject(new Error(msg.error.message)) : resolve(msg.result);
-    }
-    if (msg.method === 'Runtime.exceptionThrown') errors.push(msg.params.exceptionDetails.exception?.description ?? msg.params.exceptionDetails.text);
-    if (msg.method === 'Runtime.consoleAPICalled' && msg.params.type === 'error') errors.push(msg.params.args.map((a) => a.value ?? a.description).join(' '));
-    // Accept the confirmation dialogs the UI raises.
-    if (msg.method === 'Page.javascriptDialogOpening') send('Page.handleJavaScriptDialog', { accept: true });
-  };
-  let session;
-  function send(method, params = {}, sessionId = session) {
-    return new Promise((resolve, reject) => {
-      waiting.set(++id, { resolve, reject });
-      ws.send(JSON.stringify({ id, method, params, sessionId }));
-    });
-  }
-  return { send, errors, attach: (s) => { session = s; }, close: () => ws.close() };
-}
-
-async function main() {
-  const binary = join(work, 'doodledisc');
-  execFileSync('go', ['build', '-o', binary, './cmd/doodledisc'], { cwd: root, stdio: 'inherit' });
-  const url = await start(binary, ['serve', '-addr', '127.0.0.1:0'], /listening on (http:\S+)/);
-  const browser = process.env.CHROMIUM ?? 'chromium';
-  const devtools = await start(browser, [
-    '--headless=new', '--remote-debugging-port=0', '--no-first-run', '--disable-gpu',
-    '--window-size=1600,1000', `--user-data-dir=${join(work, 'profile')}`, 'about:blank',
-  ], /DevTools listening on (ws:\S+)/);
-
-  const cdp = await connect(devtools);
-  const { targetInfos } = await cdp.send('Target.getTargets');
-  const page = targetInfos.find((t) => t.type === 'page');
-  const { sessionId } = await cdp.send('Target.attachToTarget', { targetId: page.targetId, flatten: true });
-  cdp.attach(sessionId);
-  await cdp.send('Runtime.enable');
-  await cdp.send('Page.enable');
-  await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1600, height: 1000, deviceScaleFactor: 1, mobile: false });
-  await cdp.send('Page.navigate', { url });
-
-  const evaluate = async (expression) => {
-    const r = await cdp.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
-    if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception.description);
-    return r.result.value;
-  };
-  const until = async (what, expression, timeout = 90000) => {
-    const end = Date.now() + timeout;
-    while (Date.now() < end) {
-      if (await evaluate(expression)) return;
-      await new Promise((r) => setTimeout(r, 100));
-    }
-    throw new Error(`timed out waiting for ${what}; status: ${await evaluate("document.getElementById('status')?.textContent")}`);
-  };
-  const idle = "document.getElementById('busy')?.hidden";
-  const text = (id) => evaluate(`document.getElementById('${id}').textContent`);
-  const count = (selector) => evaluate(`document.querySelectorAll('${selector}').length`);
-  const click = async (id) => {
-    await evaluate(`document.getElementById('${id}').click()`);
-    await until(id, idle);
-  };
-  const expect = (ok, message) => { if (!ok) throw new Error(message); };
-  const shoot = async (name) => {
-    if (!shots) return;
-    mkdirSync(shots, { recursive: true });
-    const { data } = await cdp.send('Page.captureScreenshot');
-    writeFileSync(join(shots, `${name}.png`), Buffer.from(data, 'base64'));
-  };
-  const mouse = (type, x, y) => cdp.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1 });
-
-  await until('the settings panel', "document.querySelectorAll('#params input').length > 20");
-  const svg = readFileSync(join(root, 'testdata', 'face.svg'), 'utf8');
-  await evaluate(`(() => {
-    const input = document.getElementById('importSvg');
-    const data = new DataTransfer();
-    data.items.add(new File([${JSON.stringify(svg)}], 'face.svg', { type: 'image/svg+xml' }));
-    input.files = data.files;
-    input.dispatchEvent(new Event('change'));
-  })()`);
-  await until('the import', `${idle} && document.querySelectorAll('#drawing .piece').length > 0`);
+async function main({ cdp, evaluate, until, idle, text, count, click, expect, shoot, mouse, importSvg }) {
+  const svg = await importSvg('face.svg');
   const pieces = await count('#drawing .piece');
   await shoot('1-imported');
 
@@ -456,19 +344,7 @@ async function main() {
   expect(Math.abs(after[2][0] - during[2][0]) <= 2 && Math.abs(after[2][1] - during[2][1]) <= 2, `artwork jumped on release: ${during[2]} -> ${after[2]}`);
 
   expect(cdp.errors.length === 0, `script errors:\n${cdp.errors.join('\n')}`);
-  cdp.close();
   console.log('UI smoke test passed');
 }
 
-try {
-  await main();
-} catch (err) {
-  console.error(err.message);
-  process.exitCode = 1;
-} finally {
-  for (const child of children) child.kill();
-  setTimeout(() => {
-    rmSync(work, { recursive: true, force: true });
-    process.exit();
-  }, 500);
-}
+await drive({ width: 1600, height: 1000, shots: process.argv[2] }, main);

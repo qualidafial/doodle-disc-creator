@@ -2,18 +2,30 @@
 
 Generates 3D-printable doodle discs from vector art.
 
+> **Disclaimer:** this app is 100% vibe coded. It is a casual personal project: issues and contributions might not be accepted or even looked at. Nothing it exports has been verified by a physical print yet. [MIT licensed](#license).
+
 A doodle disc is a template disc (120 mm by default) that sits centred over a sheet of paper in a frame. The person drawing turns the disc until a number at the rim is upright at the frame's marker, finds the cutouts carrying the same number, fills them in, and moves on. When the disc is lifted the finished picture appears.
+
+![Four views of one disc: turned to numbers 1, 6 and 12, with more of a sailboat appearing on the paper underneath each time, then removed to show the finished drawing](docs/images/steps.png)
+
+*The app's preview of [`testdata/sailboat.svg`](testdata/sailboat.svg) at steps 1, 6 and 12, then with the disc removed. The preview disc is slightly see-through; amber marks the room left for the pencil around the source art.*
 
 The program breaks a drawing into numbered segments, rotates each by a different, random-looking angle so the picture stays hidden, and places everything so that nothing collides.
 
 ## Quick start
 
-Requires Go 1.26 or newer.
+Requires Go 1.26.3 or newer and a web browser.
 
 ```sh
+git clone https://github.com/qualidafial/doodle-disc-creator
+cd doodle-disc-creator
 go build ./cmd/doodledisc
 ./doodledisc serve                 # http://127.0.0.1:8080
 ```
+
+Open http://127.0.0.1:8080, **Import SVG** (try `testdata/sailboat.svg`), then **Auto-fit**, **Lay out** and **Export STL**.
+
+![The browser UI with the sailboat laid out: the numbered list on the left, the drawing coloured by number, the disc preview at step 6 of 12, and the issues and settings panel on the right](docs/images/app.png)
 
 | Command | Purpose |
 |---|---|
@@ -36,6 +48,9 @@ The server has no authentication and binds to loopback by default.
    - *Move* mode: drag to move the drawing, scroll to resize.
    - To choose the drawing order yourself, turn off **Number segments in order around the disc** (Settings → Disc) and reorder the number list.
    - To split entirely by hand, press **Clear splits**: every shape returns to one uncut piece with its own number. Closed loops show an error until they have at least two cuts.
+
+   ![Cut mode: the sailboat's lines coloured by number, with a round cut point wherever a line is split, beside the list of 12 numbers](docs/images/split.png)
+
 3. **Auto-fit** searches downward from the size that fills the art area for a size and position that can be laid out. It replaces your position and usually moves the drawing off centre; see [Why drawings move off centre](#why-drawings-move-off-centre).
 4. **Lay out** keeps your position and chooses rotations and number placements. By default it then numbers the segments so that the numbers run clockwise around the rim, which reorders the list; a locked angle stays with its segment. **Reroll** tries another arrangement. Type an angle to lock a segment there.
 5. **Check** the disc view: step through the numbers and watch the drawing build up. **Remove disc** shows the result. With **Source art** on, the imported drawing is dark inside the pale cutouts, showing how much of each cutout is room for the pencil; turn it off to see the fully filled cutouts.
@@ -178,6 +193,7 @@ Design decisions are recorded in [`decisions/`](decisions/README.md).
 go test ./...                       # takes a few minutes
 go vet ./...
 scripts/ui-smoke.mjs [shot-dir]     # headless browser test; Node 22+, Chromium
+scripts/screenshots.mjs             # regenerate docs/images; also needs ImageMagick
 FONT_SPECIMEN=/tmp/font.svg go test -run Specimen ./internal/font
 LAYOUT_BENCH=1 go test -run LayoutBenchmark -timeout 60m -v ./internal/pipeline   # compare search changes
 ```
@@ -189,3 +205,7 @@ LAYOUT_BENCH=1 go test -run LayoutBenchmark -timeout 60m -v ./internal/pipeline 
 - STL only, no 3MF or per-colour bodies.
 - Tongue warnings consider only tongues narrower than the min neck and wrapped by one connected cutout. Review the disc view.
 - Layout is a randomized search. "No layout found after N attempts" does not prove that none exists; "cannot both fit" and "no arrangement of angles fits" mean none does at the current size and cuts. Crowded drawings take several seconds.
+
+## License
+
+[MIT](LICENSE). The two dependencies are permissively licensed: [go.clipper](https://github.com/ctessum/go.clipper) under the Boost Software License 1.0 and [go-earcut](https://github.com/rclancey/go-earcut), a port of Mapbox's earcut, under the ISC license.
