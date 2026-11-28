@@ -625,6 +625,51 @@ async function main({ cdp, evaluate, until, idle, text, count, click, expect, sh
   // Undo reverses each drop.
   for (let i = 0; i < 3; i++) await click('undo');
   expect(JSON.stringify(await rotations()) === JSON.stringify(laid), `undo did not reverse the drags: ${JSON.stringify(await rotations())}`);
+
+  // Arrow keys in an angle field turn the segment on the disc at once, and apply
+  // the angle only when they stop; the field keeps the focus.
+  const arrow = async (key, code) => {
+    for (const type of ['keyDown', 'keyUp']) await cdp.send('Input.dispatchKeyEvent', { type, key, code: key, windowsVirtualKeyCode: code });
+  };
+  const focusAngle = (i) => evaluate(`document.querySelectorAll('#segments input[type=number]')[${i}].focus()`);
+  const focused = () => evaluate("[...document.querySelectorAll('#segments input[type=number]')].indexOf(document.activeElement)");
+  const turnOf = (i) => evaluate(`-document.querySelector('#disc .raised[data-segment="${i}"]').getAttribute('transform').slice(7, -1)`);
+  const applied = () => until('the stepped angle', `${idle} && window.asked.includes('/api/adjust') && !document.getElementById('disc').classList.contains('turning')`);
+  const before = laid[0].angle;
+  await evaluate('window.asked = []');
+  await focusAngle(0);
+  for (let i = 0; i < 3; i++) await arrow('ArrowUp', 38);
+  const want = Math.floor(before) + 3;
+  expect(angleApart(await turnOf(0), want) < 0.01, `the disc shows ${await turnOf(0)}, want ${want}`);
+  expect(await count('#disc .opening') === laid.length && await evaluate("!window.asked.includes('/api/adjust')"), 'steps were applied at once');
+  await applied();
+  const stepTo = (await rotations()).findIndex((r) => r.locked);
+  expect(angleApart((await rotations())[stepTo].angle, want) < 0.01, `stepped to ${JSON.stringify(await rotations())}, want ${want}`);
+  expect(await evaluate("window.asked.filter((u) => u === '/api/adjust').length") === 1, 'the steps were not applied together');
+  expect(await focused() === stepTo, `the focus went to field ${await focused()}, want ${stepTo}`);
+  // The focus follows its segment when that is renumbered.
+  await evaluate('window.asked = []');
+  const far = (want + 180) % 360;
+  await evaluate(`(() => { const i = document.activeElement; i.value = '${far}'; i.dispatchEvent(new Event('input')); })()`);
+  await applied();
+  const moved = (await rotations()).findIndex((r) => r.locked);
+  expect(moved !== stepTo && await focused() === moved, `renumbered ${stepTo} to ${moved}, the focus is on ${await focused()}`);
+  // Escape, and stepping back, apply nothing.
+  await evaluate('window.asked = []');
+  const stood = JSON.stringify(await rotations());
+  await arrow('ArrowDown', 40);
+  await escape();
+  expect(JSON.stringify(await rotations()) === stood && await count('#disc .opening') === 0 && await focused() === moved, 'Escape did not cancel the step');
+  await arrow('ArrowUp', 38);
+  await arrow('ArrowDown', 40);
+  await new Promise((r) => setTimeout(r, 1000));
+  expect(await evaluate("!window.asked.includes('/api/adjust')") && await count('#disc .opening') === 0, 'a step back was applied');
+  // Leaving the field applies a step without waiting.
+  await arrow('ArrowDown', 40);
+  expect(await evaluate("document.activeElement.blur(), window.asked.includes('/api/adjust')"), 'leaving the field did not apply the step');
+  await settled();
+  for (let i = 0; i < 3; i++) await click('undo');
+  expect(JSON.stringify(await rotations()) === JSON.stringify(laid), `undo did not reverse the steps: ${JSON.stringify(await rotations())}`);
   }
 
   // Clearing leaves one number per shape; closed loops then need manual cuts.

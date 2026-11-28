@@ -45,7 +45,7 @@ Dependencies: `github.com/ctessum/go.clipper`, `github.com/rclancey/go-earcut`. 
 - Locked angles reach the output unrounded. In the solver, a locked item's `source`, rasters and number boxes are pre-turned by its off-grid remainder; use `angleAt`, not `angleOf`, for results.
 - `Project.Failure` is valid only for the `LayoutKey` stored with it. Anything new that a layout depends on belongs in that key.
 - In the UI, anything holding a segment number must follow it by anchors across a new view (`sameSegment`).
-- Dragging a rim mark and typing an angle are one operation (`turn` in `app.js`, `State.Adjust`). `layout.Clearance` only guides the drag; never refuse a drop on it. On the preview disc, everything that turns with a segment carries `data-segment`.
+- Dragging a rim mark and typing or stepping an angle are one operation (`turn` in `app.js`, `State.Adjust`), and drags and steps share one preview (`turning`); a step waits in `stepped` until it pauses. `layout.Clearance` only guides the drag; never refuse a drop on it. On the preview disc, everything that turns with a segment carries `data-segment`.
 - No SVG masks or filters on anything redrawn during a drag: Firefox can freeze on them. Check drag changes in a real Firefox window; Chromium and headless runs do not show it.
 - The raster in `layout/bitmap.go` must stay conservative; `layout.Verify` checks exact distances independently.
 - Raised features are one uniform stroke, a whole number of nozzle widths, with rounded ends.

@@ -67,6 +67,7 @@ async function run(path, body, { remember = true, fresh = false } = {}) {
   markInvalid([]);
   const before = view && clone(view.project);
   const adopt = (next) => {
+    if (fresh) dropStep();
     if (remember && before) {
       history.push(before);
       if (history.length > 50) history.shift();
@@ -417,24 +418,53 @@ function zoomAt(event, factor) {
   renderDrawing();
 }
 
+// angleShown is a segment's rotation as its field shows it.
+const angleShown = (s) => (s.angle === undefined ? '' : `${+s.angle.toFixed(1)}`);
+
+// setAngle applies the value of segment i's angle field.
+function setAngle(i, value) {
+  const degrees = wrap(+value);
+  if (value !== '' && view.placed) return turn(i, degrees);
+  return edit((p) => {
+    const seg = p.segments[i];
+    if (value === '') { delete seg.angle; seg.locked = false; }
+    else { seg.angle = degrees; seg.locked = true; }
+  });
+}
+
+// A row's controls, any of which may have the focus.
+const controls = 'input,button';
+
 function renderSegments() {
   const list = $('segments');
+  // A redrawn list gives the focus back to the same control of the same segment.
+  const active = list.contains(document.activeElement) ? document.activeElement : null;
+  const row = active?.closest('li');
+  const focus = row?.segment && { segment: row.segment, at: [...row.querySelectorAll(controls)].indexOf(active) };
+  // Removing a field may fire these, which are not the user's doing.
+  for (const input of list.querySelectorAll('input')) input.onchange = input.onblur = null;
   list.replaceChildren();
   const segments = view.project.segments;
+  const rows = [];
   const faulty = conflicting();
   segments.forEach((s, i) => {
     const angle = html('input', {
       type: 'number', step: 1, min: 0, max: 360, placeholder: 'angle', title: 'Disc rotation; typing a value locks it',
-      value: s.angle === undefined ? '' : +s.angle.toFixed(1),
+      value: stepped && sameSegment([s], stepped.segment) === 0 ? stepped.value : angleShown(s),
     });
-    angle.onchange = () => {
-      const degrees = ((+angle.value % 360) + 360) % 360;
-      if (angle.value !== '' && view.placed) return turn(i, degrees);
-      return edit((p) => {
-        const seg = p.segments[i];
-        if (angle.value === '') { delete seg.angle; seg.locked = false; }
-        else { seg.angle = degrees; seg.locked = true; }
-      });
+    angle.oninput = (e) => {
+      // Arrow keys and the spinner give no input type, or that of a replacement.
+      const typed = e.inputType && e.inputType !== 'insertReplacementText';
+      // Typing waits for Enter or for leaving the field, also after steps.
+      if (!typed || stepped) stepAngle(s, angle.value, !typed);
+    };
+    // A step also reports a change, which has to wait.
+    angle.onchange = () => { if (!stepped) setAngle(i, angle.value); };
+    angle.onblur = settleAngle;
+    angle.onkeydown = (e) => {
+      if (e.key !== 'Enter' || !stepped) return;
+      e.preventDefault();
+      settleAngle();
     };
     const lock = html('input', { type: 'checkbox', checked: !!s.locked, disabled: s.angle === undefined, title: 'Lock rotation' });
     lock.onchange = () => edit((p) => { p.segments[i].locked = lock.checked; }, { keepLayout: true });
@@ -453,7 +483,7 @@ function renderSegments() {
       li.title = 'In conflict: see Issues';
     }
     li.onclick = (e) => {
-      if (e.target.closest('input,button')) return;
+      if (e.target.closest(controls)) return;
       if (!e.shiftKey) selected.clear();
       view.pieces.forEach((pc, k) => { if (pc.segment === i) selected.add(k); });
       step = i;
@@ -470,6 +500,8 @@ function renderSegments() {
     };
     swatch.after(eye(`Number ${i + 1} is shown: suppress it`, true,
       () => suppressPieces(view.pieces.filter((pc) => pc.segment === i))));
+    li.segment = s;
+    rows.push(li);
     list.append(li);
   });
   // Suppressed numbers keep their places among the others. They come in list
@@ -477,6 +509,7 @@ function renderSegments() {
   for (const s of view.project.suppressed ?? []) {
     list.insertBefore(suppressedRow(s), list.children[s.at] ?? null);
   }
+  if (focus) rows[sameSegment(segments, focus.segment)]?.querySelectorAll(controls)[focus.at]?.focus();
 }
 
 function suppressedRow(s) {
@@ -640,6 +673,7 @@ function renderDisc() {
   const m = el('g', { transform: `rotate(${marker - 90})` }, g);
   el('path', { d: `M0 ${d.radius}L-1.5 ${d.radius + 2}L1.5 ${d.radius + 2}Z`, class: 'marker' }, m);
   showStep(false);
+  showStepped();
 }
 
 function rotatePath(path, deg) {
@@ -691,7 +725,8 @@ function showStep(animate) {
 // A grip reaches this far, in mm along the rim, to each side of its tick: no
 // more than halfway to the next one, but always enough to be taken hold of.
 const gripReach = 5, gripLeast = 2;
-let turning = null; // the segment held by its rim mark
+// The segment held by its rim mark, or being stepped in its angle field.
+let turning = null;
 
 const wrap = (deg) => ((deg % 360) + 360) % 360;
 // apart is the angle between two directions.
@@ -734,6 +769,8 @@ const partsOf = (i) => discGroup.querySelectorAll(`[data-segment="${i}"]`);
 // conflicts that the turn will change. An SVG mask could cut real holes, but
 // redrawing one at every move can freeze Firefox.
 function openDisc(held) {
+  // A step may follow one still being applied, with the disc open already.
+  discGroup.querySelectorAll('.opening, .redArc').forEach((e) => e.remove());
   discGroup.querySelectorAll(`.conflictCut[data-segment="${held}"], .conflict[data-faults~="${held}"]`)
     .forEach((e) => e.remove());
   discBody.setAttribute('d', circlePath(view.derived.radius));
@@ -793,25 +830,39 @@ async function findClearance(held) {
 }
 
 function cancelTurn() {
-  if (!turning) return;
+  if (!turning && !stepped) return;
+  if (stepped) {
+    dropStep();
+    renderSegments();
+  }
   renderDisc();
   report();
+}
+
+// holdGrip shows which rim mark is being turned.
+function holdGrip(grip) {
+  $('disc').classList.add('turning');
+  grip.classList.add('held');
 }
 
 $('disc').addEventListener('pointerdown', (e) => {
   const { grip } = e.target.dataset;
   if (grip === undefined || busy || e.button !== 0) return;
   e.preventDefault();
+  // A step still waiting is applied first, and the mark grabbed again after.
+  if (stepped) return settleAngle();
   cancelAnimationFrame(animation); // the disc must hold still under the pointer
   $('disc').setPointerCapture(e.pointerId);
-  $('disc').classList.add('turning');
-  e.target.classList.add('held');
+  holdGrip(e.target);
   const segment = +grip, from = view.project.segments[segment].angle;
   turning = { segment, from, angle: from, grabbed: discAngle(e), screen: { x: e.clientX, y: e.clientY } };
 });
 
+// dragged returns the turn that the pointer holds, if any.
+const dragged = () => (turning?.field ? null : turning);
+
 $('disc').addEventListener('pointermove', (e) => {
-  if (!turning) return;
+  if (!dragged()) return;
   if (!turning.moved) {
     if (Math.hypot(e.clientX - turning.screen.x, e.clientY - turning.screen.y) <= 4) return;
     turning.moved = true;
@@ -829,7 +880,7 @@ $('disc').addEventListener('pointermove', (e) => {
 
 // Dropping a segment is the same as typing its angle.
 $('disc').addEventListener('pointerup', (e) => {
-  if (!turning || e.button !== 0) return;
+  if (!dragged() || e.button !== 0) return;
   const { segment, from, moved } = turning;
   const angle = turnedTo(e);
   if (!moved || busy || apart(angle, from) < 0.25) {
@@ -844,6 +895,69 @@ $('disc').addEventListener('pointerup', (e) => {
 
 $('disc').addEventListener('pointercancel', cancelTurn);
 window.addEventListener('keydown', (e) => { if (e.key === 'Escape') cancelTurn(); });
+
+// --- turning a segment by its angle field -----------------------------------
+
+// Steps of an angle field, by arrow key or spinner, show the turn on the disc as
+// a drag does, and apply it once they pause this long, in ms. It outlasts the
+// delay before a held key repeats.
+const stepPause = 700;
+let stepped = null; // the field value not yet applied: { segment, value, timer }
+
+// stepAngle takes a new value of segment s's field, to apply after a pause if
+// wait is set.
+function stepAngle(s, value, wait) {
+  // Only one waits at a time, which another field can meet while a request runs.
+  if (stepped && sameSegment([s], stepped.segment) < 0) return renderSegments();
+  // A step ends any drag.
+  if (dragged()) renderDisc();
+  clearTimeout(stepped?.timer);
+  stepped = { segment: s, value, timer: wait ? setTimeout(settleAngle, stepPause) : 0 };
+  showStepped();
+}
+
+// showStepped turns the segment on the disc to the value waiting.
+function showStepped() {
+  if (!stepped || !view.placed || stepped.value === '') return;
+  const segment = sameSegment(view.project.segments, stepped.segment);
+  if (segment < 0) return;
+  if (turning?.segment !== segment) {
+    turning = { segment, field: true };
+    openDisc(segment);
+    holdGrip(discGroup.querySelector(`.grip[data-grip="${segment}"]`));
+    findClearance(turning);
+  }
+  turning.angle = wrap(+stepped.value);
+  showTurn();
+}
+
+function dropStep() {
+  clearTimeout(stepped?.timer);
+  stepped = null;
+}
+
+// settleAngle applies the value waiting, as soon as no request is running.
+function settleAngle() {
+  if (!stepped) return;
+  const { segment, value } = stepped;
+  clearTimeout(stepped.timer);
+  if (busy) {
+    stepped.timer = setTimeout(settleAngle, stepPause);
+    return;
+  }
+  const i = sameSegment(view.project.segments, segment);
+  stepped = null;
+  // Stepped back to where it was, it stays as it was. The list is left alone: a
+  // click that took the focus from the field may be on its way to a control.
+  if (i < 0 || value === angleShown(view.project.segments[i])) {
+    renderDisc();
+    report();
+    return;
+  }
+  turning = null;
+  $('disc').classList.remove('turning');
+  setAngle(i, value);
+}
 
 // --- settings -------------------------------------------------------------
 
