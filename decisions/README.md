@@ -7,7 +7,7 @@
 - 0005 — Every dimension, printer setting and user-facing tuning value is a parameter
 - 0006 — [Layout uses a conservative polar bitmap with randomized restarts and eviction](0006-layout-search.md) (Superseded in part by 0015)
 - 0007 — [Own SVG parser; ctessum/go.clipper for geometry](0007-dependencies.md)
-- 0008 — Every disjoint cutout is numbered, with a minimum extra distance to other segments' cutouts; all numbers are underlined
+- 0008 — Every disjoint cutout is numbered, with a minimum extra distance to other segments' cutouts; all numbers are underlined (Superseded in part by 0033)
 - 0009 — Numbers and rim ticks are raised above a flat 1.0 mm base, so one manual filament change colours them
 - 0010 — [Rounded uniform-stroke digits, 4 mm by default, auto-shrinking to 3.5 mm on crowded discs](0010-lettering.md)
 - 0011 — [Only long, narrow, non-tapering tongues are fragile; corners may come to a point](0011-fragile-tongues.md) (Supersedes part of 0004)
@@ -32,3 +32,4 @@
 - 0030 — Each number has an eye that suppresses it. A suppressed number is kept apart from the numbers of the layout, with its place in the list, merged pieces, rotation and lock; the server sorts numbers into the two by which pieces are hidden. Suppressing and restoring keep the layout: no other rotation changes, and a returning number takes its old rotation if that works, else a free one (Extends 0019; supersedes parts of 0022 and 0029)
 - 0031 — A new cut divides a number by what stays joined: strokes of a number that meet end to end, or end on another's side, stay together, and each part a cut severs gets its own number, so a loop needs two cuts. Joins are judged only when cuts are added, so merged numbers and removed or moved cuts regroup nothing
 - 0032 — Stepping an angle field by arrow key or spinner previews the turn on the disc, as a drag does, and applies it only after a pause, Enter or leaving the field; typed angles still apply on Enter or leaving (Extends 0023)
+- 0033 — Each number has one connected cutout. Merging pieces that do not touch is allowed, as a step towards joining them, but is a split error that blocks a valid layout and export; auto split merges only connected pieces of different elements, even if that misses the target count. Layout still handles several cutouts per number, to show failed layouts (Supersedes part of 0008)

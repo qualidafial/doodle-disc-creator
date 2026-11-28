@@ -290,7 +290,8 @@ func splitFill(i int, e *Element, p project.Params) [][2]geom.Pt {
 }
 
 // merge groups small pieces until the target segment count is reached or no
-// merge keeps the segments valid.
+// merge keeps the segments valid. Only pieces whose cutouts connect are joined,
+// and never two of one element, which were cut apart for a reason.
 func merge(pieces []Piece, p project.Params) [][]int {
 	type group struct {
 		ks   []int
@@ -302,7 +303,11 @@ func merge(pieces []Piece, p project.Params) [][]int {
 	for k, pc := range pieces {
 		gs = append(gs, &group{[]int{k}, pc.Cutout, pc.Cutout.Area(), pc.Cutout.Bounds()})
 	}
-	apart := math.Max(p.MinWeb, p.MinNeck)
+	sameElement := func(a, b *group) bool {
+		return slices.ContainsFunc(a.ks, func(i int) bool {
+			return slices.ContainsFunc(b.ks, func(j int) bool { return pieces[i].Element == pieces[j].Element })
+		})
+	}
 	limit := 0.75 * p.Derived().ArtRadius
 	stuck := map[*group]bool{}
 	for len(gs) > p.TargetSegments {
@@ -316,6 +321,7 @@ func merge(pieces []Piece, p project.Params) [][]int {
 			break
 		}
 		var partner *group
+		var joined geom.Region
 		best := math.Inf(1)
 		for _, g := range gs {
 			if g == small {
@@ -323,20 +329,21 @@ func merge(pieces []Piece, p project.Params) [][]int {
 			}
 			box := g.box.Add(small.box.Min).Add(small.box.Max)
 			size := math.Max(box.Size().X, box.Size().Y)
-			if size > limit || size >= best || geom.Distance(small.cut, g.cut) < apart {
+			if size > limit || size >= best || sameElement(small, g) || geom.Distance(small.cut, g.cut) > 0 {
 				continue
 			}
-			if geom.Union(small.cut, g.cut).HoleCount() > 0 {
+			u := geom.Union(small.cut, g.cut)
+			if len(u.Polygons()) > 1 || u.HoleCount() > 0 || len(Tongues(u, p)) > 0 {
 				continue
 			}
-			partner, best = g, size
+			partner, joined, best = g, u, size
 		}
 		if partner == nil {
 			stuck[small] = true
 			continue
 		}
 		partner.ks = append(partner.ks, small.ks...)
-		partner.cut = geom.Union(partner.cut, small.cut)
+		partner.cut = joined
 		partner.area += small.area
 		partner.box = partner.box.Add(small.box.Min).Add(small.box.Max)
 		delete(stuck, partner)

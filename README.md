@@ -6,9 +6,9 @@ Generates 3D-printable doodle discs from vector art.
 
 A doodle disc is a template disc (120 mm by default) that sits centred over a sheet of paper in a frame. The person drawing turns the disc until a number at the rim is upright at the frame's marker, finds the cutouts carrying the same number, fills them in, and moves on. When the disc is lifted the finished picture appears.
 
-![Four views of one disc: turned to numbers 1, 6 and 12, with more of a sailboat appearing on the paper underneath each time, then removed to show the finished drawing](docs/images/steps.png)
+![Four views of one disc: turned to numbers 1, 8 and 16, with more of a sailboat appearing on the paper underneath each time, then removed to show the finished drawing](docs/images/steps.png)
 
-*The app's preview of [`testdata/sailboat.svg`](testdata/sailboat.svg) at steps 1, 6 and 12, then with the disc removed. The preview disc is slightly see-through; amber marks the room left for the pencil around the source art.*
+*The app's preview of [`testdata/sailboat.svg`](testdata/sailboat.svg) at steps 1, 8 and 16, then with the disc removed. The preview disc is slightly see-through; amber marks the room left for the pencil around the source art.*
 
 The program breaks a drawing into numbered segments, rotates each by a different, random-looking angle so the picture stays hidden, and places everything so that nothing collides.
 
@@ -31,7 +31,7 @@ go install github.com/qualidafial/doodle-disc-creator/cmd/doodledisc@latest
 
 Open http://127.0.0.1:8080, **Import SVG** (try `testdata/sailboat.svg`), then **Auto-fit**, **Lay out** and **Export STL**.
 
-![The browser UI with the sailboat laid out: the numbered list on the left, the drawing coloured by number, the disc preview at step 6 of 12, and the issues and settings panel on the right](docs/images/app.png)
+![The browser UI with the sailboat laid out: the numbered list on the left, the drawing coloured by number, the disc preview at step 8 of 16, and the issues and settings panel on the right](docs/images/app.png)
 
 | Command | Purpose |
 |---|---|
@@ -49,13 +49,13 @@ The server has no authentication and binds to loopback by default.
 1. **Import SVG.** The drawing is centred, scaled to the inner art area and split automatically.
 2. **Edit the split** in the drawing view.
    - *Cut* mode: click a line to cut it, or drag across lines and filled shapes to cut everything crossed; click a cut to remove it. A cut divides its number: all that is still joined on one side stays, and the other side gets a new number, including any further lines of the number joined end to end there (or ending against the side of one). Click where two lines meet to part them there. A closed loop, of one line or several, needs two cuts to come apart. Removing a cut does not merge the numbers again. Drag a cut point to slide it along its line, or either end of a cut across a filled shape to re-aim it. This mode shows the artwork as imported, at its own stroke widths; the other modes show the cutouts. Scroll to zoom in for precise cuts (up to 20×), middle-drag or Shift-drag to pan, and scroll all the way out to reset.
-   - *Select* mode: pick pieces, then **Merge selected** (one number) or **Separate**. Click toggles a piece; clicking empty space clears the selection. Shift-drag a box to add every piece in it: dragged left to right (solid box) it takes pieces wholly inside, right to left (dashed box) any piece it touches. Pieces are judged by their cutouts, as drawn. Scroll to zoom and middle-drag to pan; the view is shared with Cut mode.
+   - *Select* mode: pick pieces, then **Merge selected** (one number) or **Separate**. A number has one place on the disc, so its cutouts must connect. Merging pieces that do not touch is allowed, to collect several before the ones connecting them, but is an error until then. Click toggles a piece; clicking empty space clears the selection. Shift-drag a box to add every piece in it: dragged left to right (solid box) it takes pieces wholly inside, right to left (dashed box) any piece it touches. Pieces are judged by their cutouts, as drawn. Scroll to zoom and middle-drag to pan; the view is shared with Cut mode.
    - To simplify busy art, or to set small pieces aside while laying out the big ones, click the open eye beside a number, or select pieces and press **Suppress** (or Delete). They stay in the project, shown dashed, but get no cutout or number. A suppressed number keeps its place in the list, with a closed eye, its merged pieces and its lock; click the eye, or select pieces and press **Restore**, to bring it back. Pieces suppressed out of a number get a row of their own after it. To drop only part of a line or shape, cut it first. Suppressed parts survive **Suggest split**; **Clear splits** keeps whole suppressed shapes and restores partial ones. **Auto-fit** sizes only what remains. A layout survives suppressing and restoring: the other numbers keep their rotations, and a restored one returns to its last rotation, or its lock, if that still works, and otherwise takes a free one.
    - *Move* mode: drag to move the drawing, scroll to resize.
    - To choose the drawing order yourself, turn off **Number segments in order around the disc** (Settings → Disc) and reorder the number list.
    - To split entirely by hand, press **Clear splits**: every shape returns to one uncut piece with its own number. Closed loops show an error until they have at least two cuts.
 
-   ![Cut mode: the sailboat's lines coloured by number, with a round cut point wherever a line is split, beside the list of 12 numbers](docs/images/split.png)
+   ![Cut mode: the sailboat's lines coloured by number, with a round cut point wherever a line is split, beside the number list](docs/images/split.png)
 
 3. **Auto-fit** searches downward from the size that fills the inner art area for a size and position that can be laid out within it. It replaces your position and usually moves the drawing off centre; see [Why drawings move off centre](#why-drawings-move-off-centre). To go larger, see [Art in the rim band](#art-in-the-rim-band).
 4. **Lay out** keeps your position and chooses rotations and number placements. By default it then numbers the segments so that the numbers run clockwise around the rim, which reorders the list; a locked angle stays with its segment. **Reroll** tries another arrangement. Type an angle to lock a segment there. If there is no valid layout, see [When layout fails](#when-layout-fails).
@@ -95,7 +95,7 @@ Locked angles are used exactly as typed or dropped. A valid layout with locks is
 
 Moving, resizing or rotating the drawing releases every lock, as the rotations were chosen for where it was; so does **Auto-fit** when it changes the drawing's size or position. **Undo** brings both back.
 
-If the split itself rules a layout out (an island, a segment beyond the cutout limit, or one running into its own rim mark), a layout is shown too, but no layout can be valid until that fault is fixed in the drawing. **Issues** lists it once, and both the drawing and the disc view mark it. **Auto-fit** does not produce a failed layout; it leaves the drawing where it was.
+If the split itself rules a layout out (a number in separate parts, an island, a segment beyond the cutout limit, or one running into its own rim mark), a layout is shown too, but no layout can be valid until that fault is fixed in the drawing. **Issues** lists it once, and both the drawing and the disc view mark it. **Auto-fit** does not produce a failed layout; it leaves the drawing where it was.
 
 ### Art in the rim band
 
@@ -196,7 +196,7 @@ If the segments do not fit with full-size numbers, **Lay out** shrinks the digit
 | Overlap at cuts | 0 mm | The pen allowances already cover the joins; raise it to carry each piece past its cuts |
 | Always split corners sharper than | 180° (never) | Lower it to force cuts at corners |
 | Longest narrow tongue / taper angle | 6 mm / 15° | See [Fragile tongues](#fragile-tongues) |
-| Longest auto-split piece / target segments | 45 mm / 12 | The target is a goal for merging, not a limit |
+| Longest auto-split piece / target segments | 45 mm / 12 | The target is a goal for merging connected pieces, not a limit |
 
 ### Layout
 
@@ -216,7 +216,7 @@ Millimetres, origin at the disc centre, y up. The *paper frame* is what the pers
 ### Constraints
 
 - Cutouts are at least the minimum web apart.
-- Every disjoint cutout has its own number, within 3 mm of it and at least 1.5 mm farther from every other segment's cutout.
+- Every number has one connected cutout, with its number within 3 mm of it and at least 1.5 mm farther from every other segment's cutout.
 - Rim numbers keep their own minimum gap.
 - Cutouts and cutout numbers keep the number gap from every rim mark and stay inside the cutout limit.
 - The disc stays in one piece.
@@ -256,7 +256,7 @@ flowchart LR
 
 <a id="fragile-tongues"></a>**Fragile tongues.** A tongue is a peninsula of disc material that one cutout wraps around, as inside a U. It is flagged when it is narrower than the min neck, its sides are parallel or pinch together, and it is longer than the longest allowed tongue. Sides diverging by at least the taper angle (15°) are allowed, so V shapes and star points stay whole.
 
-**Auto split.** Strokes are cut at the tip of such tongues, where they turn more than 270°, and when longer than the maximum piece length. Closed loops always get at least two cuts. Filled shapes whose cutout would enclose an island are cut through the hole. Small pieces are then merged toward the target count.
+**Auto split.** Strokes are cut at the tip of such tongues, where they turn more than 270°, and when longer than the maximum piece length. Closed loops always get at least two cuts. Filled shapes whose cutout would enclose an island are cut through the hole. Small pieces whose cutouts connect are then merged toward the target count, never two from the same line or shape, and not where that would leave an island or a fragile tongue. Drawings with few such overlaps end up above the target.
 
 **Layout search.** Each shape is rasterised into a polar bitmap, so rotating it is a circular bit shift. The raster is conservative: it never accepts shapes closer than required.
 

@@ -359,8 +359,14 @@ async function main({ cdp, evaluate, until, idle, text, count, click, expect, sh
   expect(await count('#segments li') === numbers - 1, 'merge did not reduce the numbers');
   await click('undo');
 
-  // Suppressed pieces stay in the drawing but get no number and no cutout.
-  await evaluate("document.querySelectorAll('#segments li')[0].dispatchEvent(new MouseEvent('click', { bubbles: true }))");
+  // Suppressed pieces stay in the drawing but get no number and no cutout. The
+  // number taken holds the second piece, an arc of the face's outline, which
+  // starts at a cut away from where the outline begins, so that moving it
+  // keeps the order of the pieces.
+  await evaluate(`(() => {
+    const number = document.querySelector('#drawing .piece[data-piece="1"] title').textContent.split(' ')[1];
+    document.querySelectorAll('#segments li')[number - 1].dispatchEvent(new MouseEvent('click', { bubbles: true }));
+  })()`);
   const chosen = await count('#drawing .piece.selected');
   await click('suppress');
   expect(chosen > 0 && await count('#drawing .piece.suppressed') === chosen, 'the selection was not suppressed');
@@ -879,12 +885,20 @@ async function main({ cdp, evaluate, until, idle, text, count, click, expect, sh
     else expect(is.shown === is.selected, `${what}: the disc view shows ${is.shown}, selected are ${is.selected}`);
     return is.numbers !== was.numbers;
   };
+  // Which numbers a layout moves depends on the drawing's split, so each is
+  // tried in turn until one does. That layout is kept.
+  const layoutRenumbers = async (what) => {
+    for (let i = 0; i < await count('#segments li'); i++) {
+      await pick(i);
+      if (await follows(what, () => click('layout'))) return true;
+      await click('undo');
+    }
+    return false;
+  };
   await click('undo');
-  await pick(0);
-  expect(await follows('a failed layout', () => click('layout')), 'laying out did not renumber the selection');
+  expect(await layoutRenumbers('a failed layout'), 'a failed layout renumbered no selection');
   await click('autofit');
-  await pick(2);
-  expect(await follows('laying out', () => click('layout')), 'laying out did not renumber the selection');
+  expect(await layoutRenumbers('laying out'), 'laying out renumbered no selection');
   let renumbered = false;
   for (let i = 0; i < 6 && !renumbered; i++) renumbered = await follows('reroll', () => click('reroll'));
   expect(renumbered, 'rerolling never renumbered the selection');

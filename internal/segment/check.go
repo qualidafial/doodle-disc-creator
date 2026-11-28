@@ -30,26 +30,18 @@ type Issue struct {
 	Disc geom.Region `json:"disc,omitempty"` // disc frame
 }
 
-// thinWeb reports whether two separate cutouts of one segment come closer than
-// the minimum web.
-func thinWeb(cutout geom.Region, p project.Params) bool {
-	parts := cutout.Polygons()
-	for i := range parts {
-		for j := range i {
-			if geom.Distance(parts[i].Region(), parts[j].Region()) < p.MinWeb-0.01 {
-				return true
-			}
-		}
-	}
-	return false
-}
-
 // Check validates each segment on its own.
 func Check(groups []Group, p project.Params) []Issue {
 	var out []Issue
 	reach := p.Derived().CutRadius
 	for i, g := range groups {
 		n := i + 1
+		// A number has one place on the disc, so its pieces must make one cutout.
+		if parts := len(g.Cutout.Polygons()); parts > 1 {
+			out = append(out, Issue{Level: Error, Code: "apart", Segment: n,
+				Message: fmt.Sprintf("segment %d is in %d separate parts; give each its own number, or merge in pieces that connect them", n, parts),
+				Region:  g.Cutout})
+		}
 		var holes geom.Region
 		for _, ring := range g.Cutout {
 			if ring.SignedArea() < 0 {
@@ -63,10 +55,6 @@ func Check(groups []Group, p project.Params) []Issue {
 		for _, r := range Tongues(g.Cutout, p) {
 			out = append(out, Issue{Level: Warning, Code: "fragile", Segment: n,
 				Message: fmt.Sprintf("segment %d wraps a long narrow tongue that may break; add a cut at its tip", n), Region: r})
-		}
-		if thinWeb(g.Cutout, p) {
-			out = append(out, Issue{Level: Warning, Code: "web", Segment: n,
-				Message: fmt.Sprintf("segment %d has cutouts less than %g mm apart", n, p.MinWeb)})
 		}
 		if r := g.Cutout.MaxRadius(); r > reach+0.01 {
 			out = append(out, Issue{Level: Error, Code: "outside", Segment: n,

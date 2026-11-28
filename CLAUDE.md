@@ -48,6 +48,7 @@ Dependencies: `github.com/ctessum/go.clipper`, `github.com/rclancey/go-earcut`. 
 - Dragging a rim mark and typing or stepping an angle are one operation (`turn` in `app.js`, `State.Adjust`), and drags and steps share one preview (`turning`); a step waits in `stepped` until it pauses. `layout.Clearance` only guides the drag; never refuse a drop on it. On the preview disc, everything that turns with a segment carries `data-segment`.
 - No SVG masks or filters on anything redrawn during a drag: Firefox can freeze on them. Check drag changes in a real Firefox window; Chromium and headless runs do not show it.
 - The raster in `layout/bitmap.go` must stay conservative; `layout.Verify` checks exact distances independently.
+- A number's cutout must be one polygon (`segment.Check`, `apart`). Layout still takes several, to show a failed layout.
 - Raised features are one uniform stroke, a whole number of nozzle widths, with rounded ends.
 - Cutouts and cutout numbers reach at most `Derived().CutRadius`; past `ArtRadius` (`layout.inBand`) they must clear every rim mark. Apply rim tests only to such shapes, so that inner drawings lay out unchanged. Search, `measureLocked`, `arrange`, `Compromise`, `Clearance` and `Verify` must agree.
 - Meshes must pass `mesh.CheckClosed`. Do not move vertices between building walls and faces.
