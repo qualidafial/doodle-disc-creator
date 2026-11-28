@@ -14,6 +14,10 @@ scripts/screenshots.mjs          # regenerate the README images; see Screenshots
 LAYOUT_BENCH=1 go test -run LayoutBenchmark -timeout 60m -v ./internal/pipeline  # before and after search changes
 ```
 
+## README settings
+
+`README.md` documents settings under headings under "Parameters" named after the settings panel's groups (the `group` tag in `project.Params`), in the panel's order. Keep it so: put each setting under its group, and follow any change of group, group name or order.
+
 ## Screenshots
 
 The images in `docs/images` must stay current. Any code change that modifies the appearance of the web app or the way it generates discs (UI, styling, disc preview, default parameters, SVG import, splitting, layout, lettering and the like) must run `scripts/screenshots.mjs` and commit the changed images with it. Check the new images by looking at them.

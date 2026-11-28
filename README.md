@@ -141,33 +141,66 @@ Print flat, as exported. For two colours without an automatic changer, pause for
 
 ## Parameters
 
-All are editable in the settings panel and stored in the project file. The main ones:
+All are editable in the settings panel and stored in the project file. The main ones are below, under the panel's group names. **Material preset** sets the print compensation for PLA or PETG.
+
+Changing size-related parameters can push the drawing into the rim band or past the cutout limit; run **Auto-fit** to bring it back inside.
+
+### Disc
 
 | Parameter | Default | Notes |
 |---|---|---|
 | Disc diameter / base thickness | 120 / 1.0 mm | Radial layout follows the diameter |
 | Rim numbers and cutouts: distance inside disc edge | 3 mm | Increase if the frame overlaps the numbers or [cutouts](#art-in-the-rim-band). The tick always ends at the edge |
+| Frame marker angle | 90° (12 o'clock) | Counter-clockwise from 3 o'clock; numbers rotate to match |
+| Direction arrows beside rim numbers | off | Arrows sit within the rim number band |
+| Number segments in order around the disc | on | With 10 or more segments, every number gets the room of a two-digit one |
+
+### Printer
+
+| Parameter | Default | Notes |
+|---|---|---|
+| Nozzle / layer height | 0.4 / 0.2 mm | Heights must be whole layers |
+| Print compensation per side | 0.1 mm | PETG preset uses 0.15 mm |
+| Smallest printable digit height | 4 mm | Shorter rim or cutout digits raise a warning |
+
+### Spacing
+
+| Parameter | Default | Notes |
+|---|---|---|
+| Pen allowance for strokes / fills (diameter) | 1.5 / 0.5 mm | See [Preparing artwork](#preparing-artwork) |
+| Min web / min neck | 1.5 / 3 mm | Material between cutouts / width below which a tongue's length matters |
 | Gap between auto-fit area and rim numbers | 1 mm | Sets the inner art area; at least the number gap |
 | Max art radius | 0 (automatic) | Limits both the inner area and all cutouts |
-| Direction arrows / arrow length | off / 4 mm | Arrows sit within the rim number band |
-| Number segments in order around the disc | on | With 10 or more segments, every number gets the room of a two-digit one |
-| Frame marker angle | 90° (12 o'clock) | Counter-clockwise from 3 o'clock; numbers rotate to match |
-| Nozzle / layer height | 0.4 / 0.2 mm | Heights must be whole layers |
-| Pen allowance for strokes / fills (diameter) | 1.5 / 0.5 mm | See [Preparing artwork](#preparing-artwork) |
-| Print compensation per side | 0.1 mm | PETG preset uses 0.15 mm |
-| Min web / min neck | 1.5 / 3 mm | Material between cutouts / width below which a tongue's length matters |
-| Longest narrow tongue / taper angle | 6 mm / 15° | See *Fragile tongues* below |
-| Always split corners sharper than | 180° (never) | Lower it to force cuts at corners |
-| Digit height / stroke | 4 mm / 2 nozzle widths | Stroke is always a whole number of nozzle widths |
+
+### Numbers
+
+| Parameter | Default | Notes |
+|---|---|---|
 | Auto-shrink floor | 3.5 mm | See below |
+| Digit height / stroke | 4 mm / 2 nozzle widths | Stroke is always a whole number of nozzle widths |
 | Raised height | 0.2 mm | |
+| Direction arrow length | 4 mm | Must fit beside the rim numbers |
 | Extra distance to other cutouts | 1.5 mm | Number ambiguity margin |
-| Longest auto-split piece / target segments | 45 mm / 12 | The target is a goal for merging, not a limit |
-| Overlap at cuts | 0 mm | The pen allowances already cover the joins; raise it to carry each piece past its cuts |
 
 If the segments do not fit with full-size numbers, **Lay out** shrinks the digits only as far as needed, down to the auto-shrink floor, and reports it. Set the floor to 4 mm to forbid going below the smallest printable height.
 
-Changing size-related parameters can push the drawing into the rim band or past the cutout limit; run **Auto-fit** to bring it back inside.
+### Splitting
+
+| Parameter | Default | Notes |
+|---|---|---|
+| Overlap at cuts | 0 mm | The pen allowances already cover the joins; raise it to carry each piece past its cuts |
+| Always split corners sharper than | 180° (never) | Lower it to force cuts at corners |
+| Longest narrow tongue / taper angle | 6 mm / 15° | See [Fragile tongues](#fragile-tongues) |
+| Longest auto-split piece / target segments | 45 mm / 12 | The target is a goal for merging, not a limit |
+
+### Layout
+
+| Parameter | Default | Notes |
+|---|---|---|
+| Angle steps per turn | 768 | Rounded to 64s |
+| Radial resolution | 0.25 mm | Of the search raster |
+| Search restarts | 200 | |
+| Auto-fit peak fill target | 0.7 | |
 
 ## How layout works
 
@@ -216,7 +249,7 @@ flowchart LR
 
 **Project file.** It stores the source SVG, parameters, transform, cuts, segments and the layout. Cuts and segment membership are recorded in source coordinates (a fraction along a path, or a point inside a fill), so they survive moving, scaling and other edits.
 
-**Fragile tongues.** A tongue is a peninsula of disc material that one cutout wraps around, as inside a U. It is flagged when it is narrower than the min neck, its sides are parallel or pinch together, and it is longer than the longest allowed tongue. Sides diverging by at least the taper angle (15°) are allowed, so V shapes and star points stay whole.
+<a id="fragile-tongues"></a>**Fragile tongues.** A tongue is a peninsula of disc material that one cutout wraps around, as inside a U. It is flagged when it is narrower than the min neck, its sides are parallel or pinch together, and it is longer than the longest allowed tongue. Sides diverging by at least the taper angle (15°) are allowed, so V shapes and star points stay whole.
 
 **Auto split.** Strokes are cut at the tip of such tongues, where they turn more than 270°, and when longer than the maximum piece length. Closed loops always get at least two cuts. Filled shapes whose cutout would enclose an island are cut through the hole. Small pieces are then merged toward the target count.
 
