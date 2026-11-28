@@ -37,7 +37,7 @@ Dependencies: `github.com/ctessum/go.clipper`, `github.com/rclancey/go-earcut`. 
 - Dimensions, printer settings and user-facing tuning go in `project.Params`. Its struct tags drive defaults, validation ranges and the settings UI, so a new field needs no UI code. Search heuristics may stay as package constants.
 - Use `Project.Effective()` for anything drawn from a stored layout: digits may have been auto-shrunk.
 - Layout is deterministic for a given project and seed. Parallel restarts run in fixed batches, including those of `layout.Compromise`.
-- A settings change keeps the layout (`applyParams` in `app.js`, `State.Adjust`); only edits to the drawing or split clear it.
+- A settings change keeps the layout (`applyParams` in `app.js`, `State.Adjust`), as do suppressing and restoring (`setHidden`; `State.seat` turns only the numbers joining). Other edits to the drawing or split clear it.
 - A stored layout may be invalid (`State.Placed` without `State.Laid`), with overlapping cutouts: show it, never export it.
 - A fault of the split that `Verify` would report again appears once, as the split issue with a disc area (`showFaultsOnDisc`). A new split error needs a `Region` and, if `Verify` sees it too, a case there.
 - Failure messages pass segment numbers as `segNo`, so they can follow the renumbering of a failed layout.
@@ -51,6 +51,6 @@ Dependencies: `github.com/ctessum/go.clipper`, `github.com/rclancey/go-earcut`. 
 - Cutouts and cutout numbers reach at most `Derived().CutRadius`; past `ArtRadius` (`layout.inBand`) they must clear every rim mark. Apply rim tests only to such shapes, so that inner drawings lay out unchanged. Search, `measureLocked`, `arrange`, `Compromise`, `Clearance` and `Verify` must agree.
 - Meshes must pass `mesh.CheckClosed`. Do not move vertices between building walls and faces.
 - Cut anchors, segment anchors and suppressed parts are stored in source coordinates.
-- Suppressed (`Hidden`) pieces stay in `State.Pieces` but belong to no group. Anything placing art on the disc must work from groups.
+- Suppressed (`Hidden`) pieces stay in `State.Pieces` but belong to no group. Anything placing art on the disc must work from groups. Their numbers wait in `Project.Suppressed`; `segment.SortNumbers` moves numbers between it and `Segments`, so the UI only edits `Hidden`. Code that releases locks or clears placements in the UI must cover both (`numbersOf`).
 - Layout may reorder `Project.Segments` (numbers in order around the disc); do not hold segment indexes across it.
 - A change to parameter names breaks saved projects and `-defaults` files.

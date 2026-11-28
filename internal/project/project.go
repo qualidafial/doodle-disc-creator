@@ -76,6 +76,14 @@ type Segment struct {
 	Locked bool      `json:"locked,omitempty"`
 }
 
+// Suppressed is a number whose pieces are all hidden, kept so that it can come
+// back as it was. At is its place in the list of all numbers, shown and
+// suppressed, counted from 0.
+type Suppressed struct {
+	Segment
+	At int `json:"at"`
+}
+
 // Project is the saved document.
 type Project struct {
 	Version int `json:"version"`
@@ -88,7 +96,10 @@ type Project struct {
 	FillCuts   []FillCut   `json:"fillCuts"`
 	Segments   []Segment   `json:"segments"`
 	Hidden     []Hidden    `json:"hidden,omitempty"`
-	Seed       uint64      `json:"seed"`
+	// Suppressed is the numbers of the hidden pieces, in list order. They have
+	// no part in a layout.
+	Suppressed []Suppressed `json:"suppressed,omitempty"`
+	Seed       uint64       `json:"seed"`
 	// DigitHeight is the reduced digit height the layout needed, or zero.
 	DigitHeight float64 `json:"digitHeight,omitempty"`
 	// Failure is why the last layout failed, kept for as long as what it left

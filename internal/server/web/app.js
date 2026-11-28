@@ -130,11 +130,14 @@ function report() {
 // clearLayout drops placements that a geometry edit has made stale.
 function clearLayout(project) {
   delete project.digitHeight;
-  for (const s of project.segments) {
+  for (const s of numbersOf(project)) {
     delete s.labels;
     if (!s.locked) delete s.angle;
   }
 }
+
+// numbersOf lists every number of a project, shown or suppressed.
+const numbersOf = (project) => [...project.segments, ...(project.suppressed ?? [])];
 
 // edit applies a change to a copy of the project and refreshes the view.
 function edit(change, { keepLayout = false } = {}) {
@@ -148,7 +151,7 @@ function edit(change, { keepLayout = false } = {}) {
 // releasing runs an action that may move or resize the drawing, and says so if
 // that cost any locks.
 async function releasing(action) {
-  const locked = () => view.project.segments.some((s) => s.locked);
+  const locked = () => numbersOf(view.project).some((s) => s.locked);
   const had = view && locked();
   if ((await action()) && had && !locked()) {
     say(`${$('status').textContent} · locks released, as the drawing moved (Undo restores them)`,
@@ -161,7 +164,7 @@ async function releasing(action) {
 function place(change) {
   return releasing(() => edit((p) => {
     change(p.transform);
-    for (const s of p.segments) s.locked = false;
+    for (const s of numbersOf(p)) s.locked = false;
   }));
 }
 
@@ -465,8 +468,50 @@ function renderSegments() {
       e.preventDefault();
       reorder(+e.dataTransfer.getData(rowType), i);
     };
+    swatch.after(eye(`Number ${i + 1} is shown: suppress it`, true,
+      () => suppressPieces(view.pieces.filter((pc) => pc.segment === i))));
     list.append(li);
   });
+  // Suppressed numbers keep their places among the others. They come in list
+  // order, so each insertion leaves the earlier ones where they belong.
+  for (const s of view.project.suppressed ?? []) {
+    list.insertBefore(suppressedRow(s), list.children[s.at] ?? null);
+  }
+}
+
+function suppressedRow(s) {
+  const anchors = new Set(s.anchors.map(key));
+  const mine = view.pieces.map((_, k) => k)
+    .filter((k) => view.pieces[k].segment < 0 && anchors.has(key(view.pieces[k].anchor)));
+  const li = html('li', {
+    draggable: false,
+    className: mine.some((k) => selected.has(k)) ? 'suppressed selected' : 'suppressed',
+  }, html('span', { className: 'swatch' }),
+  eye('Suppressed: show this number again', false, () => restorePieces(mine.map((k) => view.pieces[k]))),
+  html('span', { className: 'num', textContent: '–' }),
+  html('span', { textContent: s.locked ? `Suppressed, locked at ${+s.angle.toFixed(1)}°` : 'Suppressed' }));
+  li.onclick = (e) => {
+    if (e.target.closest('button')) return;
+    if (!e.shiftKey) selected.clear();
+    for (const k of mine) selected.add(k);
+    render();
+  };
+  return li;
+}
+
+// eye is the button that suppresses a number, or brings it back.
+function eye(title, open, toggle) {
+  const button = html('button', { className: 'eye', title, ariaLabel: title, onclick: toggle });
+  button.setAttribute('aria-pressed', !open);
+  const svg = el('svg', { viewBox: '0 0 24 24' }, button);
+  if (open) {
+    el('path', { d: 'M2 12Q12 1 22 12Q12 23 2 12Z' }, svg);
+    el('circle', { cx: 12, cy: 12, r: 3 }, svg);
+  } else {
+    // A closed lid with lashes.
+    el('path', { d: 'M2 10Q12 21 22 10M5 13.5L3 17M9.5 15.5L8.5 19.5M14.5 15.5L15.5 19.5M19 13.5L21 17' }, svg);
+  }
+  return button;
 }
 
 const rowType = 'application/x-doodledisc-row';
@@ -1028,6 +1073,10 @@ function moveHiddenEnds(p, cut, t) {
     let from = h.from ?? 0, to = h.to ?? 0;
     const start = meets(from), end = meets(to);
     if (!start && !end) continue;
+    // The anchors of a suppressed number must stay on the part.
+    const [was, until] = [from, to];
+    const anchors = (p.suppressed ?? []).flatMap((s) => s.anchors)
+      .filter((a) => a.element === h.element && !a.p && [0, 1].some((n) => (a.t ?? 0) + n >= was && (a.t ?? 0) + n <= until));
     if (start) from = t;
     if (end) to = t;
     if (closed) {
@@ -1036,6 +1085,7 @@ function moveHiddenEnds(p, cut, t) {
     }
     h.from = Math.min(from, to);
     h.to = Math.max(from, to);
+    for (const a of anchors) a.t = ((h.from + h.to) / 2) % 1;
   }
 }
 
@@ -1212,23 +1262,33 @@ function selection(suppressed) {
 
 const key = (v) => JSON.stringify(v);
 
+// setHidden changes which parts are suppressed. The server moves their numbers
+// in and out of the suppressed ones. A layout stays: only the numbers concerned
+// leave it or join it.
+function setHidden(change) {
+  if (!view.placed) return edit(change);
+  const project = clone(view.project);
+  change(project);
+  return run('/api/adjust', project);
+}
+
+const suppressPieces = (pieces) => setHidden((p) => { (p.hidden ??= []).push(...pieces.map((pc) => pc.hide)); });
+
+function restorePieces(pieces) {
+  const keys = new Set(pieces.map((pc) => key(pc.hide)));
+  setHidden((p) => { p.hidden = (p.hidden ?? []).filter((h) => !keys.has(key(h))); });
+}
+
 function suppress() {
   const picked = selection(false);
   if (!picked.length) return say('Select pieces in the drawing first.', true);
-  const keys = new Set(picked.map((pc) => key(pc.anchor)));
-  edit((p) => {
-    for (const s of p.segments) s.anchors = s.anchors.filter((a) => !keys.has(key(a)));
-    p.segments = p.segments.filter((s) => s.anchors.length);
-    (p.hidden ??= []).push(...picked.map((pc) => pc.hide));
-  });
+  suppressPieces(picked);
 }
 
 function restore() {
   const picked = selection(true);
   if (!picked.length) return say('Select suppressed pieces, shown dashed, to restore them.', true);
-  const keys = new Set(picked.map((pc) => key(pc.hide)));
-  // With their records gone, the server gives the pieces new numbers.
-  edit((p) => { p.hidden = (p.hidden ?? []).filter((h) => !keys.has(key(h))); });
+  restorePieces(picked);
 }
 
 function regroup(merge) {
@@ -1274,7 +1334,7 @@ $('clearSplits').onclick = () => {
   selected.clear();
   document.querySelector('input[name=mode][value=cut]').checked = true;
   // With no segments listed, the server gives each uncut shape its own number.
-  edit((p) => { p.strokeCuts = []; p.fillCuts = []; p.segments = []; });
+  edit((p) => { p.strokeCuts = []; p.fillCuts = []; p.segments = []; delete p.suppressed; });
 };
 $('autofit').onclick = () => releasing(() => run('/api/autofit', view.project));
 $('layout').onclick = () => run('/api/layout', view.project);

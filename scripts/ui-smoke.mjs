@@ -364,7 +364,8 @@ async function main({ cdp, evaluate, until, idle, text, count, click, expect, sh
   const chosen = await count('#drawing .piece.selected');
   await click('suppress');
   expect(chosen > 0 && await count('#drawing .piece.suppressed') === chosen, 'the selection was not suppressed');
-  expect(await count('#segments li') === numbers - 1 && await count('#drawing .piece') === pieces, 'suppression left the wrong numbers or pieces');
+  const shownRows = () => count('#segments li:not(.suppressed)');
+  expect(await shownRows() === numbers - 1 && await count('#segments li.suppressed') === 1 && await count('#drawing .piece') === pieces, 'suppression left the wrong numbers or pieces');
   await click('layout');
   expect((await text('status')).includes(`${chosen} suppressed`), `status: ${await text('status')}`);
   await evaluate("document.getElementById('hideDisc').click()");
@@ -392,6 +393,32 @@ async function main({ cdp, evaluate, until, idle, text, count, click, expect, sh
   for (let i = 0; i < 6; i++) await click('undo');
   expect(await count('#drawing .piece.suppressed') === 0 && await count('#segments li') === numbers, 'undo did not restore the drawing');
 
+  // The eye beside a number suppresses it, and brings it back in the same place.
+  const toggleEye = async (row) => {
+    await evaluate(`document.querySelector('#segments li:nth-child(${row}) .eye').click()`);
+    await until('the eye', idle);
+  };
+  const rows = () => evaluate(`[...document.querySelectorAll('#segments li')].map((li) => li.className.includes('suppressed') ? 'x' : li.querySelector('.num').textContent).join()`);
+  await toggleEye(2);
+  expect((await rows()).startsWith('1,x,2') && await count('#drawing .piece.suppressed') > 0, `the eye did not suppress: ${await rows()}`);
+  await toggleEye(2);
+  expect(await count('#segments li.suppressed, #drawing .piece.suppressed') === 0 && await shownRows() === numbers, `the eye did not restore: ${await rows()}`);
+  for (let i = 0; i < 2; i++) await click('undo');
+
+  // A layout survives it: the others stay as they are, and the number returns to
+  // where it was.
+  await click('layout');
+  const rowAngles = () => evaluate("[...document.querySelectorAll('#segments input[type=number]')].map((i) => i.value)");
+  const laidOut = await rowAngles();
+  await toggleEye(2);
+  const others = laidOut.filter((_, i) => i !== 1);
+  expect((await rowAngles()).join() === others.join() && await count('#disc .raised') === others.length,
+    `suppression changed the layout: ${laidOut} then ${await rowAngles()}`);
+  await toggleEye(2);
+  expect((await rowAngles()).join() === laidOut.join() && await count('#disc .raised') === laidOut.length,
+    `restoring changed the layout: ${laidOut} then ${await rowAngles()}`);
+  for (let i = 0; i < 3; i++) await click('undo');
+
   // An invalid parameter is reported against its field.
   const set = async (id, value) => {
     await evaluate(`(() => { const i = document.getElementById('${id}'); i.value = '${value}'; i.dispatchEvent(new Event('change')); })()`);
@@ -405,7 +432,7 @@ async function main({ cdp, evaluate, until, idle, text, count, click, expect, sh
   await click('layout');
   // Layout numbers the segments around the disc, so the list cannot be reordered.
   const numbered = await text('status');
-  expect(await count('#segments li[draggable=true]') === 0 && await count('#segments button:enabled') === 0, 'the list can still be reordered');
+  expect(await count('#segments li[draggable=true]') === 0 && await count('#segments button:not(.eye):enabled') === 0, 'the list can still be reordered');
   const angles = await evaluate("[...document.querySelectorAll('#segments input[type=number]')].map((i) => +i.value)");
   expect(angles.every((a, i) => i === 0 || a >= angles[i - 1]), `not numbered around the rim: ${angles}; status: ${numbered}`);
   await shoot('6-numbered');

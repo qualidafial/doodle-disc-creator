@@ -58,6 +58,7 @@ func (s *State) derive() {
 	s.Elements = segment.Place(s.Drawing, p.Transform, p.Params)
 	s.Pieces = segment.Pieces(s.Elements, p)
 	p.Hidden = segment.HiddenParts(s.Pieces, p.Transform)
+	p.Segments, p.Suppressed = segment.SortNumbers(s.Pieces, p.Segments, p.Suppressed, p.Transform)
 	p.Segments, s.Groups = segment.Assign(s.Pieces, p.Segments, p.Transform)
 	s.Issues = s.check()
 	// The reason a layout failed goes once anything it concerned changes.
@@ -422,12 +423,14 @@ func (s *State) store(res *layout.Result, height float64) {
 	s.derive()
 }
 
-// Adjust keeps every stored rotation, as after one has been edited, and places
-// the numbers again, moving only those whose positions no longer work. With
+// Adjust keeps every stored rotation, as after one has been edited or a number
+// suppressed, and places the numbers again, moving only those whose positions no
+// longer work. A number joining the layout is given a rotation; see seat. With
 // numbers in order around the disc it renumbers to suit the rotations. Whether
-// the result is valid shows in Laid and the issues. A project without a rotation
-// for every segment is left as it is.
+// the result is valid shows in Laid and the issues. A project without a layout
+// or a rotation for every segment is left as it is.
 func (s *State) Adjust() {
+	s.seat()
 	items := s.items(false)
 	if len(items) == 0 {
 		return
@@ -593,6 +596,9 @@ func (s *State) AutoFit() (float64, error) {
 			if found != s.Project.Transform {
 				for i := range s.Project.Segments {
 					s.Project.Segments[i].Locked = false
+				}
+				for i := range s.Project.Suppressed {
+					s.Project.Suppressed[i].Locked = false
 				}
 			}
 			s.Project.Transform = found

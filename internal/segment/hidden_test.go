@@ -106,3 +106,47 @@ func TestHiddenParts(t *testing.T) {
 	}
 	check("cleared", 1, 2)
 }
+
+func TestSortNumbers(t *testing.T) {
+	proj := &project.Project{Params: project.Defaults(), Transform: project.Transform{Scale: 1}}
+	els := drawing(t, line("M-20 0H0")+line("M-20 10H0")+line("M-20 20H0"))
+	pieces := Pieces(els, proj)
+	angle := 40.0
+	segs := []project.Segment{
+		{Anchors: []project.Anchor{pieces[0].Anchor}},
+		{Anchors: []project.Anchor{pieces[1].Anchor, pieces[2].Anchor}, Angle: &angle, Locked: true},
+	}
+	var supp []project.Suppressed
+	sortWith := func(hidden ...int) {
+		proj.Hidden = nil
+		for _, k := range hidden {
+			proj.Hidden = append(proj.Hidden, pieces[k].HiddenPart(proj.Transform))
+		}
+		pieces = Pieces(els, proj)
+		segs, supp = SortNumbers(pieces, segs, supp, proj.Transform)
+	}
+
+	// A merged number is suppressed whole, and one before it keeps its place.
+	sortWith(1, 2)
+	sortWith(0, 1, 2)
+	if len(segs) != 0 || len(supp) != 2 || supp[0].At != 0 || supp[1].At != 1 || len(supp[1].Anchors) != 2 {
+		t.Fatalf("all hidden: %d shown, suppressed %+v", len(segs), supp)
+	}
+	sortWith()
+	if len(supp) != 0 || len(segs) != 2 || len(segs[1].Anchors) != 2 || !segs[1].Locked || *segs[1].Angle != angle {
+		t.Fatalf("all shown: %+v, %d suppressed", segs, len(supp))
+	}
+
+	// Part of a number leaves as a number of its own, without the lock.
+	sortWith(2)
+	if len(segs) != 2 || len(segs[1].Anchors) != 1 || len(supp) != 1 || supp[0].At != 2 || supp[0].Locked {
+		t.Fatalf("part hidden: %+v, suppressed %+v", segs, supp)
+	}
+
+	// Hidden pieces of no number are given one.
+	segs, supp = nil, nil
+	sortWith(0)
+	if len(segs) != 0 || len(supp) != 1 {
+		t.Fatalf("unlisted: %d shown, %d suppressed", len(segs), len(supp))
+	}
+}

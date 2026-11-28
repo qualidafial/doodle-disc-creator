@@ -65,6 +65,79 @@ func HiddenParts(pieces []Piece, t project.Transform) []project.Hidden {
 	return out
 }
 
+// SortNumbers divides the list of numbers into those shown and those
+// suppressed, going by their pieces. A number whose pieces are all hidden is
+// suppressed, keeping its place and its lock, and returns once they show again.
+// One with pieces of both kinds divides in two. Hidden pieces in no number get
+// one each, at the end. Shown pieces in no number are left to Assign.
+func SortNumbers(pieces []Piece, segs []project.Segment, suppressed []project.Suppressed,
+	t project.Transform) ([]project.Segment, []project.Suppressed) {
+	type row struct {
+		project.Segment
+		listed bool // among the shown numbers until now
+		pieces []int
+	}
+	var rows []row
+	for _, s := range segs {
+		rows = append(rows, row{Segment: s, listed: true})
+	}
+	back := slices.Clone(suppressed)
+	slices.SortStableFunc(back, func(a, b project.Suppressed) int { return a.At - b.At })
+	for _, s := range back {
+		rows = slices.Insert(rows, max(0, min(s.At, len(rows))), row{Segment: s.Segment})
+	}
+	// Shown numbers claim their pieces first, so that an anchor gone astray in a
+	// suppressed one takes nothing from them.
+	claimed := make([]bool, len(pieces))
+	for _, listed := range []bool{true, false} {
+		for i := range rows {
+			if rows[i].listed != listed {
+				continue
+			}
+			for _, a := range rows[i].Anchors {
+				if k := find(pieces, a, t); k >= 0 && !claimed[k] {
+					claimed[k] = true
+					rows[i].pieces = append(rows[i].pieces, k)
+				}
+			}
+		}
+	}
+	shown := []project.Segment{}
+	var gone []project.Suppressed
+	suppress := func(s project.Segment) {
+		// The rotation is kept for the number to come back to; its number
+		// positions are found again.
+		s.Labels = nil
+		gone = append(gone, project.Suppressed{Segment: s, At: len(shown) + len(gone)})
+	}
+	for _, r := range rows {
+		var visible, hidden []project.Anchor
+		for _, k := range r.pieces {
+			if pieces[k].Hidden {
+				hidden = append(hidden, pieces[k].Anchor)
+			} else {
+				visible = append(visible, pieces[k].Anchor)
+			}
+		}
+		s := r.Segment
+		if len(visible) > 0 {
+			s.Anchors = visible
+			shown = append(shown, s)
+			s = project.Segment{Angle: s.Angle}
+		}
+		if len(hidden) > 0 {
+			s.Anchors = hidden
+			suppress(s)
+		}
+	}
+	for k := range pieces {
+		if pieces[k].Hidden && !claimed[k] {
+			suppress(project.Segment{Anchors: []project.Anchor{pieces[k].Anchor}})
+		}
+	}
+	return shown, gone
+}
+
 // keepHidden adjusts a suggested split so that the hidden parts stay as they
 // are: hidden strokes keep their ends and get no cuts inside, and filled shapes
 // with a hidden part keep their cuts.

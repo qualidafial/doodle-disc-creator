@@ -22,7 +22,7 @@ button.primary { border-color: var(--accent); color: var(--accent); font-weight:
 input[type=number] { width: 6.5em; }
 #status { padding: 4px 10px; min-height: 26px; color: var(--muted); border-bottom: 1px solid var(--line); }
 #status.error { color: var(--error); }
-main { flex: 1; min-height: 0; display: grid; grid-template-columns: 230px minmax(0, 1fr) minmax(0, 1fr) 300px; }
+main { flex: 1; min-height: 0; display: grid; grid-template-columns: 245px minmax(0, 1fr) minmax(0, 1fr) 300px; }
 main > * { overflow: auto; padding: 8px; min-height: 0; }
 aside { background: var(--panel); }
 #left { border-right: 1px solid var(--line); }
@@ -92,12 +92,18 @@ svg * { vector-effect: non-scaling-stroke; }
 #demand rect.marks { fill: var(--muted); }
 /* Shift-click picks numbers, so it must not also select the list's text. */
 #segments { list-style: none; margin: 0; padding: 0; user-select: none; }
-#segments li { display: flex; align-items: center; gap: 5px; padding: 3px; border: 1px solid transparent; border-radius: 4px; cursor: grab; }
+#segments li { display: flex; align-items: center; gap: 3px; padding: 3px; border: 1px solid transparent; border-radius: 4px; cursor: grab; }
 #segments li[draggable=false] { cursor: pointer; }
 #segments li.selected { border-color: var(--accent); }
 #segments .swatch { width: 14px; height: 14px; border-radius: 3px; flex: none; }
-#segments .num { width: 2em; font-weight: 600; }
-#segments input[type=number] { width: 5.5em; }
+#segments .num { width: 2.2em; flex: none; font-weight: 600; }
+#segments input[type=number] { width: 5em; }
+#segments li.suppressed { cursor: pointer; color: var(--muted); }
+#segments li.suppressed .swatch { background: #888; opacity: .5; }
+#segments button { padding: 2px 4px; }
+#segments .eye { display: flex; flex: none; padding: 1px; border-color: transparent; background: none; }
+#segments .eye:hover { border-color: var(--line); }
+.eye svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 #issues { margin: 0; padding-left: 16px; }
 #issues li { cursor: pointer; margin-bottom: 3px; }
 #issues li.error { color: var(--error); }
