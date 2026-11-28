@@ -664,21 +664,24 @@ function turnedTo(event) {
 
 const partsOf = (i) => discGroup.querySelectorAll(`[data-segment="${i}"]`);
 
-// openDisc redraws the cutouts as a mask, which lets one of them turn over the
-// others, and puts away the marks of conflicts that the turn will change.
+// openDisc closes the holes in the disc and paints each cutout over it instead,
+// which lets one of them turn over the others, and puts away the marks of
+// conflicts that the turn will change. An SVG mask could cut real holes, but
+// redrawing one at every move can freeze Firefox.
 function openDisc(held) {
-  const r = view.derived.radius;
-  const mask = el('mask', { id: 'openings', maskUnits: 'userSpaceOnUse', x: -r, y: -r, width: 2 * r, height: 2 * r }, discGroup);
-  el('circle', { r, fill: '#fff' }, mask);
   discGroup.querySelectorAll(`.conflictCut[data-segment="${held}"], .conflict[data-faults~="${held}"]`)
     .forEach((e) => e.remove());
-  view.segments.forEach((s, i) => {
-    const attrs = { d: s.cutout, transform: `rotate(${-view.project.segments[i].angle})`, 'data-segment': i };
-    el('path', { ...attrs, fill: '#000', 'fill-rule': 'evenodd' }, mask);
-    el('path', { ...attrs, class: i === held ? 'opening held' : 'opening' }, discGroup);
-  });
-  discBody.setAttribute('d', circlePath(r));
-  discBody.setAttribute('mask', 'url(#openings)');
+  discBody.setAttribute('d', circlePath(view.derived.radius));
+  // Just above the disc, under the numbers and grips, with the held one on top.
+  const above = discBody.nextSibling;
+  const order = [...view.segments.keys()].sort((a, b) => (a === held) - (b === held));
+  for (const i of order) {
+    const opening = el('path', {
+      d: view.segments[i].cutout, class: i === held ? 'opening held' : 'opening', 'fill-rule': 'evenodd',
+      transform: `rotate(${-view.project.segments[i].angle})`, 'data-segment': i,
+    });
+    discGroup.insertBefore(opening, above);
+  }
 }
 
 // drawArcs marks on the rim where the tick of the held segment is likely to

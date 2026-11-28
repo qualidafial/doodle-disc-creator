@@ -78,7 +78,7 @@ svg * { vector-effect: non-scaling-stroke; }
 #disc.turning .grip.held { fill-opacity: .3; }
 #disc.turning .grip.held.red { fill: var(--error); fill-opacity: .45; }
 /* Shown while a segment is held: the cutouts, and where it is likely to conflict. */
-.opening { fill: none; stroke: #333; pointer-events: none; }
+.opening { fill: var(--paper); stroke: #333; pointer-events: none; }
 .opening.held { stroke: var(--accent); stroke-width: 2; }
 .opening.held.red { stroke: var(--error); }
 .raised.red { fill: var(--error); }

@@ -477,8 +477,8 @@ async function main({ cdp, evaluate, until, idle, text, count, click, expect, sh
   const release = async (p) => { await mouse('mouseReleased', p.x, p.y); await until('the drop', idle); };
   const escape = () => cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
   // The disc as drawn, but for the turn of the whole preview.
-  const picture = () => evaluate(`JSON.stringify([...document.querySelectorAll('#disc path, #disc circle, #disc mask')]
-    .filter((e) => !e.classList.contains('grip')).map((e) => [e.getAttribute('class'), e.getAttribute('d'), e.getAttribute('transform'), e.getAttribute('mask')]))
+  const picture = () => evaluate(`JSON.stringify([...document.querySelectorAll('#disc path, #disc circle')]
+    .filter((e) => !e.classList.contains('grip')).map((e) => [e.getAttribute('class'), e.getAttribute('d'), e.getAttribute('transform')]))
     + document.getElementById('segments').innerHTML`);
 
   {
@@ -532,9 +532,15 @@ async function main({ cdp, evaluate, until, idle, text, count, click, expect, sh
       turn: -mark.getAttribute('transform').slice(7, -1), red: mark.classList.contains('red'),
       cursor: getComputedStyle(document.getElementById('disc')).cursor,
       arcs: document.querySelectorAll('#disc .redArc').length,
+      // Cutouts are painted over the closed disc, never cut out of it by a mask,
+      // which is too slow to redraw in Firefox.
+      masks: document.querySelectorAll('#disc mask, #disc [mask]').length,
+      openings: document.querySelectorAll('#disc .opening').length,
+      onTop: [...document.querySelectorAll('#disc .opening')].at(-1)?.getAttribute('data-segment'),
     };
   })()`);
   expect(angleApart(live.turn, goal) < 1 &&!live.red && live.cursor === 'grabbing' && live.arcs > 0, `dragging to ${goal}: ${JSON.stringify(live)}`);
+  expect(live.masks === 0 && live.openings === laid.length && live.onTop === `${held}`, `open disc: ${JSON.stringify(live)}`);
   // Angles are to the tenth of a degree.
   expect(/^Segment \d+ at \d+(\.\d)?°: clear$/.test(await text('status')), `status: ${await text('status')}`);
   expect(await evaluate("!window.asked.includes('/api/adjust')"), 'dropped before release');
@@ -573,7 +579,7 @@ async function main({ cdp, evaluate, until, idle, text, count, click, expect, sh
   const shownAt = await evaluate("+document.querySelector('#disc .raised').parentNode.getAttribute('transform').slice(7, -1)");
   expect(angleApart(shownAt, clash[at3].angle) < 0.1,`the disc shows ${shownAt}, want ${clash[at3].angle}`);
   expect(await count('#disc .conflict') > 0 && await count('#segments li.conflict') > 1 && await disabled('exportStl'), `no conflict shown: ${await text('issues')}`);
-  expect(await count('#disc .redArc, #disc mask, #disc .opening') === 0, 'drag marks remain');
+  expect(await count('#disc .redArc, #disc .opening') === 0, 'drag marks remain');
   await shoot('6e-conflict');
   // Dragged back, it is repaired.
   await release(await carry(at3, turned[now].angle));

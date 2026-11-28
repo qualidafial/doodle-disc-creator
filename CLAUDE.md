@@ -9,6 +9,7 @@ go build ./cmd/doodledisc && ./doodledisc serve
 go test ./...                    # a few minutes; pipeline tests run real layouts
 go vet ./... && gofmt -l .
 scripts/ui-smoke.mjs [shot-dir]  # run after changing internal/server or web/
+scripts/drag-perf.mjs            # Firefox frame times for rim drags; --headed needs its window kept visible
 scripts/screenshots.mjs          # regenerate the README images; see Screenshots
 LAYOUT_BENCH=1 go test -run LayoutBenchmark -timeout 60m -v ./internal/pipeline  # before and after search changes
 ```
@@ -39,6 +40,7 @@ Dependencies: `github.com/ctessum/go.clipper`, `github.com/rclancey/go-earcut`. 
 - `Project.Failure` is valid only for the `LayoutKey` stored with it. Anything new that a layout depends on belongs in that key.
 - In the UI, anything holding a segment number must follow it by anchors across a new view (`sameSegment`).
 - Dragging a rim mark and typing an angle are one operation (`turn` in `app.js`, `State.Adjust`). `layout.Clearance` only guides the drag; never refuse a drop on it. On the preview disc, everything that turns with a segment carries `data-segment`.
+- No SVG masks or filters on anything redrawn during a drag: Firefox can freeze on them. Check drag changes in a real Firefox window; Chromium and headless runs do not show it.
 - The raster in `layout/bitmap.go` must stay conservative; `layout.Verify` checks exact distances independently.
 - Raised features are one uniform stroke, a whole number of nozzle widths, with rounded ends.
 - Cutouts and cutout numbers reach at most `Derived().CutRadius`; past `ArtRadius` (`layout.inBand`) they must clear every rim mark. Apply rim tests only to such shapes, so that inner drawings lay out unchanged. Search, `measureLocked`, `arrange`, `Compromise`, `Clearance` and `Verify` must agree.
