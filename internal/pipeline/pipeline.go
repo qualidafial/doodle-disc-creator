@@ -589,6 +589,12 @@ func (s *State) AutoFit() (float64, error) {
 				s.logf("%s: %v", step, err)
 				continue
 			}
+			// Locked rotations were chosen for where the drawing was.
+			if found != s.Project.Transform {
+				for i := range s.Project.Segments {
+					s.Project.Segments[i].Locked = false
+				}
+			}
 			s.Project.Transform = found
 			s.Project.ClearLayout()
 			s.derive()

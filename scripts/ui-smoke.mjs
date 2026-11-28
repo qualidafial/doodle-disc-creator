@@ -525,6 +525,7 @@ async function main({ cdp, evaluate, until, idle, text, count, click, expect, sh
   expect(goal !== undefined, 'no segment has a clear place under another number');
   there = await tickAt(held, goal);
   await mouse('mouseMoved', there.x, there.y);
+  await evaluate('new Promise((r) => requestAnimationFrame(() => r()))');
   // The segment follows the pointer, and shows that it is clear there.
   const live = await evaluate(`(() => {
     const mark = document.querySelector('#disc .raised[data-segment="${held}"]');
@@ -623,6 +624,9 @@ async function main({ cdp, evaluate, until, idle, text, count, click, expect, sh
   await shoot('9-arrows');
 
   // Dragging in Move mode moves the artwork while the disc holds still.
+  await evaluate("document.querySelector('#segments input[type=checkbox]').click()");
+  await settled();
+  expect((await rotations()).some((r) => r.locked), 'could not lock a segment');
   await evaluate("document.querySelector('input[value=move]').click()");
   const boxes = () => evaluate(`['#drawing .outline', '#drawing .guide', '#drawing .art'].map((s) => {
     const r = document.querySelector(s).getBoundingClientRect();
@@ -644,6 +648,10 @@ async function main({ cdp, evaluate, until, idle, text, count, click, expect, sh
   await until('the move', idle);
   const after = await boxes();
   expect(Math.abs(after[2][0] - during[2][0]) <= 2 && Math.abs(after[2][1] - during[2][1]) <= 2, `artwork jumped on release: ${during[2]} -> ${after[2]}`);
+  // Moved art loses its locks, which Undo brings back.
+  expect((await rotations()).every((r) => !r.locked) && (await text('status')).includes('locks released'), `after the move: ${await text('status')}`);
+  await click('undo');
+  expect((await rotations()).some((r) => r.locked), 'undo did not restore the lock');
 
   // A failed layout is shown with its conflicts. Two of these strokes are so
   // close that they collide at equal rotations; there is room to spare.

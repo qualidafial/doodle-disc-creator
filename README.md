@@ -88,6 +88,8 @@ On the test drawings all but one or two segments can be left alone. To repair th
 
 Locked angles are used exactly as typed or dropped. A valid layout with locks is never traded for a failed one, nor for smaller digits: **Lay out** keeps it, says so, and with every rotation locked changes nothing.
 
+Moving, resizing or rotating the drawing releases every lock, as the rotations were chosen for where it was; so does **Auto-fit** when it changes the drawing's size or position. **Undo** brings both back.
+
 If the split itself rules a layout out (an island, a segment beyond the cutout limit, or one running into its own rim mark), a layout is shown too, but no layout can be valid until that fault is fixed in the drawing. **Issues** lists it once, and both the drawing and the disc view mark it. **Auto-fit** does not produce a failed layout; it leaves the drawing where it was.
 
 ### Art in the rim band
@@ -261,6 +263,7 @@ LAYOUT_BENCH=1 go test -run LayoutBenchmark -timeout 60m -v ./internal/pipeline 
 - With numbers in order around the disc, rim band art must clear the widest rim mark any number needs, even if its segment ends up with a shorter one.
 - The "peak fill" check that fails a layout early counts cutouts only, so an overfull rim band is found by the slower search.
 - STL only, no 3MF or per-colour bodies.
+- In Firefox, dragging a rim number on a drawing with many parts may freeze the page until the mouse is released. Chromium-based browsers do not.
 - Tongue warnings consider only tongues narrower than the min neck and wrapped by one connected cutout. Review the disc view.
 - Layout is a randomized search. "No layout found after N attempts" does not prove that none exists; "cannot both fit" and "no arrangement of angles fits" mean none does at the current size and cuts, to the resolution of the raster. Crowded drawings take several seconds.
 - The least bad layout is a heuristic too: another seed may leave fewer segments in the way. Rotations can be dragged or typed; the numbers beside cutouts cannot be moved by hand.

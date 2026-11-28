@@ -145,6 +145,26 @@ function edit(change, { keepLayout = false } = {}) {
   return run('/api/view', project);
 }
 
+// releasing runs an action that may move or resize the drawing, and says so if
+// that cost any locks.
+async function releasing(action) {
+  const locked = () => view.project.segments.some((s) => s.locked);
+  const had = view && locked();
+  if ((await action()) && had && !locked()) {
+    say(`${$('status').textContent} · locks released, as the drawing moved (Undo restores them)`,
+      $('status').classList.contains('error'));
+  }
+}
+
+// place changes where the drawing lies on the disc. Locked rotations were chosen
+// for where it was, so they are released.
+function place(change) {
+  return releasing(() => edit((p) => {
+    change(p.transform);
+    for (const s of p.segments) s.locked = false;
+  }));
+}
+
 // turn locks a segment of a layout at a new rotation. The rest of the layout is
 // kept and the numbers placed again, so that conflicts show, or clear, at once.
 async function turn(index, degrees) {
@@ -709,7 +729,8 @@ function showTurn() {
     e.classList.toggle('red', red);
   }
   const state = !clear ? 'checking…' : red ? 'in the red, likely to conflict' : 'clear';
-  say(`Segment ${segment + 1} at ${angle}°: ${state}`, red);
+  const text = `Segment ${segment + 1} at ${angle}°: ${state}`;
+  if ($('status').textContent !== text) say(text, red);
 }
 
 // findClearance asks where the held segment can go. This only guides the drag:
@@ -753,7 +774,12 @@ $('disc').addEventListener('pointermove', (e) => {
     findClearance(turning);
   }
   turning.angle = turnedTo(e);
-  showTurn();
+  // However many moves arrive within a frame, a slow browser redraws only once.
+  const held = turning;
+  held.frame ||= requestAnimationFrame(() => {
+    held.frame = 0;
+    if (turning === held) showTurn();
+  });
 });
 
 // Dropping a segment is the same as typing its angle.
@@ -1117,7 +1143,7 @@ $('drawing').addEventListener('pointerup', (e) => {
   rubber?.remove();
   if (mode() === 'move') {
     if (!moved) return renderDrawing();
-    return edit((p) => { p.transform.dx += at.x - start.x; p.transform.dy += at.y - start.y; });
+    return place((t) => { t.dx += at.x - start.x; t.dy += at.y - start.y; });
   }
   if (mode() !== 'cut') return;
   if (!moved) {
@@ -1160,7 +1186,7 @@ $('drawing').addEventListener('wheel', (e) => {
     const k = wheelScale;
     wheelScale = 1;
     // Resize about the disc centre.
-    edit((p) => { p.transform.scale *= k; p.transform.dx *= k; p.transform.dy *= k; });
+    place((t) => { t.scale *= k; t.dx *= k; t.dy *= k; });
   }, 250);
 }, { passive: false });
 
@@ -1237,7 +1263,7 @@ $('clearSplits').onclick = () => {
   // With no segments listed, the server gives each uncut shape its own number.
   edit((p) => { p.strokeCuts = []; p.fillCuts = []; p.segments = []; });
 };
-$('autofit').onclick = () => run('/api/autofit', view.project);
+$('autofit').onclick = () => releasing(() => run('/api/autofit', view.project));
 $('layout').onclick = () => run('/api/layout', view.project);
 $('reroll').onclick = () => run('/api/layout', { ...view.project, seed: view.project.seed + 1 });
 $('seed').onchange = () => edit((p) => { p.seed = Math.max(0, Math.round(+$('seed').value || 0)); });
@@ -1263,7 +1289,7 @@ $('hideDisc').onchange = () => showStep(false);
 $('showSource').onchange = () => showStep(false);
 for (const radio of document.querySelectorAll('input[name=mode]')) radio.onchange = () => view && renderDrawing();
 for (const input of document.querySelectorAll('[data-t]')) {
-  input.onchange = () => edit((p) => { p.transform[input.dataset.t] = +input.value; });
+  input.onchange = () => place((t) => { t[input.dataset.t] = +input.value; });
 }
 
 $('importSvg').onchange = async (e) => {

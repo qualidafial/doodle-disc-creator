@@ -210,6 +210,31 @@ func TestLockedAngle(t *testing.T) {
 	}
 }
 
+func TestAutoFitReleasesLocks(t *testing.T) {
+	s, err := New(load(t, "face.svg"), project.Defaults())
+	if err != nil {
+		t.Fatal(err)
+	}
+	autofit := func() {
+		if _, err := s.AutoFit(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	autofit()
+	a := 90.0
+	s.Project.Segments[0].Angle, s.Project.Segments[0].Locked = &a, true
+	// A drawing left where it was keeps its locks.
+	autofit()
+	if sg := s.Project.Segments[0]; !sg.Locked || sg.Angle == nil {
+		t.Fatalf("lock lost without a move: %+v", sg)
+	}
+	s.Project.Transform.DX++
+	autofit()
+	if sg := s.Project.Segments[0]; sg.Locked || sg.Angle != nil {
+		t.Errorf("lock kept through a move: %+v", sg)
+	}
+}
+
 func TestCutAndMergeKeepAssignments(t *testing.T) {
 	svg := `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><path d="M10 10L90 10" fill="none" stroke="black"/></svg>`
 	p := project.Defaults()
