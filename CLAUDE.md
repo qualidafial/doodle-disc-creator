@@ -5,13 +5,13 @@ Go program with a browser UI that turns SVG art into 3D-printable doodle discs. 
 ## Commands
 
 ```sh
-go build ./cmd/doodledisc && ./doodledisc serve
-go test ./...                    # a few minutes; pipeline tests run real layouts
-go vet ./... && gofmt -l .
-scripts/ui-smoke.mjs [shot-dir]  # run after changing internal/server or web/
-scripts/drag-perf.mjs            # Firefox frame times for rim drags; --headed needs its window kept visible
-scripts/screenshots.mjs          # regenerate the README images; see Screenshots
-LAYOUT_BENCH=1 go test -run LayoutBenchmark -timeout 60m -v ./internal/pipeline  # before and after search changes
+make serve         # build and run
+make               # check: gofmt, vet, tests; a few minutes, as pipeline tests run real layouts
+make ui-smoke      # run after changing internal/server or web/; SHOTS=dir keeps screenshots
+make screenshots   # regenerate the README images; see Screenshots
+make verify        # check, ui-smoke and screenshots
+make drag-perf     # Firefox frame times for rim drags; ARGS=--headed needs its window kept visible
+make bench         # layout benchmark; before and after search changes
 ```
 
 ## README settings

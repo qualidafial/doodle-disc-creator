@@ -285,12 +285,14 @@ Design decisions are recorded in [`decisions/`](decisions/README.md).
 ## Development
 
 ```sh
-go test ./...                       # takes a few minutes
-go vet ./...
-scripts/ui-smoke.mjs [shot-dir]     # headless browser test; Node 22+, Chromium
-scripts/screenshots.mjs             # regenerate docs/images; also needs ImageMagick
-FONT_SPECIMEN=/tmp/font.svg go test -run Specimen ./internal/font
-LAYOUT_BENCH=1 go test -run LayoutBenchmark -timeout 60m -v ./internal/pipeline   # compare search changes
+make                      # check: gofmt, go vet and go test; takes a few minutes
+make fmt                  # apply gofmt
+make ui-smoke             # headless browser test; Node 22+, Chromium. SHOTS=dir keeps its screenshots
+make screenshots          # regenerate docs/images; also needs ImageMagick
+make verify               # check, ui-smoke and screenshots
+make drag-perf            # Firefox frame times for rim drags; options in ARGS
+make bench                # layout benchmark, to compare search changes
+make specimen             # draw the font to /tmp/font.svg, or to FONT_SPECIMEN
 ```
 
 ## Limitations
