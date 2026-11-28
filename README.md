@@ -63,7 +63,7 @@ The server has no authentication and binds to loopback by default.
    - **Turn a segment** by dragging its rim number or tick around the preview disc. Its cutouts, numbers and rim mark turn with it, and Esc cancels. Dropping it is the same as typing its angle (to 0.1°): it is locked there, no other segment turns, and with numbers in order around the disc the segments are renumbered to stay in order. Any angle is accepted; conflicts show in red and block export until repaired. While dragging, red arcs on the rim mark the angles likely to conflict. They are guidance only: they err on the side of caution, so a red angle may turn out fine, and they miss some problems, such as a disc held too weakly. A click, or a drop within 0.25° of where it started, does nothing.
 6. **Export STL.** **Save project** keeps everything in one JSON file. Files are named after the imported drawing: `cat.svg` gives `cat-doodle-disc.stl`, `cat-doodle-disc.svg` and the project `cat.json`.
 
-**Direction arrows** (Settings → Disc) help on busy discs: beside each rim number, an arrow points toward that segment's cutout number, one arrow per number. They are raised like the numbers, take extra room around the rim, and apply after **Lay out**.
+**Direction arrows** (Settings → Disc) help on busy discs: beside each rim number, an arrow points toward that segment's cutout number, one arrow per number. They are raised like the numbers and take extra room around the rim, so turning them on may put an existing layout into conflict.
 
 Red issues block layout or export. Orange warnings mark places that will print but may break; add a cut there. "Suggest split" and "Clear splits" discard manual edits (Undo restores them).
 
@@ -84,7 +84,10 @@ On the test drawings all but one or two segments can be left alone. To repair th
 
 - **Drag the rim number** of a segment in conflict out of the red arcs, or **type an angle** for it. It is locked there, the other rotations stay, the numbers are placed again, and the conflicts update at once. With numbers in order around the disc, the segment may change its number. This also works on a valid layout. Where rim marks lie on each other, the one the disc view is stepped to is on top.
 - **Unlock** a segment, or lock others where they are, and **Lay out** or **Reroll** again.
-- **Cut**, merge, **Suppress**, move or resize, or change a setting. Each discards the layout, so lay out again.
+- **Change a setting.** The layout stays: see below.
+- **Cut**, merge, **Suppress**, move or resize. Each discards the layout, so lay out again.
+
+A changed setting is applied to the layout as it stands, valid or not. Every rotation and lock stays, numbers that no longer work are placed again, and any conflicts show in red and block export, for you to repair by hand or by **Lay out**. Digits that layout shrank stay so, unless you change a digit height or raise the auto-shrink floor above them. Changing the seed leaves the layout alone too.
 
 Locked angles are used exactly as typed or dropped. A valid layout with locks is never traded for a failed one, nor for smaller digits: **Lay out** keeps it, says so, and with every rotation locked changes nothing.
 

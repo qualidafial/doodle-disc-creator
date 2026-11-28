@@ -389,6 +389,43 @@ func TestFailureMessageIsSaved(t *testing.T) {
 	}
 }
 
+// A changed setting applies to the layout as it stands: no rotation moves, and
+// whatever no longer fits is reported.
+func TestAdjustToNewSettings(t *testing.T) {
+	s, err := New(threeLines, project.Defaults())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Layout(); err != nil {
+		t.Fatal(err)
+	}
+	angles := func() (out []float64) {
+		for _, sg := range s.Project.Segments {
+			out = append(out, *sg.Angle)
+		}
+		return out
+	}
+	before := angles()
+	apply := func(change func(*project.Params)) {
+		change(&s.Project.Params)
+		s.derive()
+		s.Adjust()
+		if got := angles(); !slices.Equal(got, before) {
+			t.Fatalf("rotations %v became %v", before, got)
+		}
+	}
+	web := s.Project.Params.MinWeb
+	apply(func(p *project.Params) { p.MinWeb = 20 })
+	if s.Laid || !s.Placed || len(layoutErrors(s)) == 0 {
+		t.Errorf("no conflict shown: %+v", s.Issues)
+	}
+	// Cutouts of another shape still carry the layout.
+	apply(func(p *project.Params) { p.MinWeb, p.PenAllowance = web, p.PenAllowance+0.2 })
+	if !s.Placed {
+		t.Errorf("layout lost: %+v", s.Issues)
+	}
+}
+
 // Adjusting an incomplete project does nothing.
 func TestAdjustWithoutLayout(t *testing.T) {
 	s, err := New(threeLines, project.Defaults())

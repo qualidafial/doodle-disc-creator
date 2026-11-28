@@ -37,6 +37,7 @@ Dependencies: `github.com/ctessum/go.clipper`, `github.com/rclancey/go-earcut`. 
 - Dimensions, printer settings and user-facing tuning go in `project.Params`. Its struct tags drive defaults, validation ranges and the settings UI, so a new field needs no UI code. Search heuristics may stay as package constants.
 - Use `Project.Effective()` for anything drawn from a stored layout: digits may have been auto-shrunk.
 - Layout is deterministic for a given project and seed. Parallel restarts run in fixed batches, including those of `layout.Compromise`.
+- A settings change keeps the layout (`applyParams` in `app.js`, `State.Adjust`); only edits to the drawing or split clear it.
 - A stored layout may be invalid (`State.Placed` without `State.Laid`), with overlapping cutouts: show it, never export it.
 - A fault of the split that `Verify` would report again appears once, as the split issue with a disc area (`showFaultsOnDisc`). A new split error needs a `Region` and, if `Verify` sees it too, a case there.
 - Failure messages pass segment numbers as `segNo`, so they can follow the renumbering of a failed layout.

@@ -616,8 +616,26 @@ async function main({ cdp, evaluate, until, idle, text, count, click, expect, sh
   await click('layout');
   const marks = () => evaluate("[...document.querySelectorAll('#disc .raised')].reduce((n, p) => n + p.getAttribute('d').split('M').length - 1, 0)");
   const plain = await marks();
+  const turns = () => evaluate("[...document.querySelectorAll('#segments input[type=number]')].map((i) => i.value).join()");
+  const unarrowed = await turns();
   await evaluate("document.getElementById('p-directionArrows').click()");
   await until('the arrows setting', `${idle} && document.getElementById('p-directionArrows').checked`);
+  // A setting applies to the layout as it stands.
+  expect(await turns() === unarrowed && await marks() >= plain + await count('#segments li'), `arrows not applied to the layout: ${await text('status')}`);
+  // One that the layout cannot satisfy shows its conflicts, rotations unmoved,
+  // and putting it back leaves them unmoved still.
+  const setting = async (id, value) => {
+    await evaluate(`(() => { const i = document.getElementById('${id}'); i.value = '${value}'; i.dispatchEvent(new Event('change')); })()`);
+    await until(id, idle);
+  };
+  const web = await evaluate("document.getElementById('p-minWeb').value");
+  await setting('p-minWeb', 20);
+  expect(await turns() === unarrowed && await count('#disc .conflict') > 0 && await evaluate("document.getElementById('exportStl').disabled"),
+    `conflicts of a setting: ${await text('status')}`);
+  await setting('p-minWeb', web);
+  expect(await turns() === unarrowed && await count('#disc .raised') > 0, `after restoring a setting: ${await text('status')}`);
+  await setting('seed', 7);
+  expect(await turns() === unarrowed && await count('#disc .raised') > 0, 'changing the seed dropped the layout');
   await click('layout');
   expect((await text('status')).includes('laid out'), `layout with arrows: ${await text('status')}`);
   expect(await marks() >= plain + await count('#segments li'), `no arrows drawn: ${await marks()} marks, ${plain} without`);

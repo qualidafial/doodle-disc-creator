@@ -28,3 +28,4 @@
 - 0026 — The Go module is `github.com/qualidafial/doodle-disc-creator`, its repository path, so `go install` works from it; no release binaries are planned
 - 0027 — Moving, resizing or rotating the drawing, by hand or by Auto-fit, releases every locked rotation: they were chosen for where it was. Other edits keep them (Extends 0022)
 - 0028 — README documents settings under headings matching the settings panel's groups, in the panel's order
+- 0029 — Changing a setting never discards a layout: rotations and locks stay, numbers that no longer work move, and conflicts are shown for the operator to repair or lay out again. Shrunk digits stay unless a digit height changes or the shrink floor rises above them. Changes to the drawing or its split still discard the layout (Extends 0022)

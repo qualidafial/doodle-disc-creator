@@ -810,9 +810,22 @@ let pending; // parameters chosen before a drawing is loaded
 function setParams(change) {
   const params = clone(currentParams());
   change(params);
-  if (view) return edit((p) => { p.params = params; });
+  if (view) return applyParams(params);
   pending = params;
   renderParams();
+}
+
+// applyParams puts new settings to the layout as it stands: rotations and locks
+// stay, numbers that no longer work are placed again, and conflicts show. Only
+// Lay out chooses afresh.
+function applyParams(params) {
+  const project = clone(view.project);
+  // Digits shrunk by the layout give way to a new choice of size.
+  const resized = ['rimDigitHeight', 'cutoutDigitHeight'].some((f) => params[f] !== project.params[f]);
+  if (resized || params.shrinkDigitHeight > project.digitHeight) delete project.digitHeight;
+  project.params = params;
+  // Without a layout there is nothing to adjust.
+  return run(view.placed ? '/api/adjust' : '/api/view', project);
 }
 
 function buildParams() {
@@ -1266,7 +1279,8 @@ $('clearSplits').onclick = () => {
 $('autofit').onclick = () => releasing(() => run('/api/autofit', view.project));
 $('layout').onclick = () => run('/api/layout', view.project);
 $('reroll').onclick = () => run('/api/layout', { ...view.project, seed: view.project.seed + 1 });
-$('seed').onchange = () => edit((p) => { p.seed = Math.max(0, Math.round(+$('seed').value || 0)); });
+// The seed counts only at the next Lay out.
+$('seed').onchange = () => edit((p) => { p.seed = Math.max(0, Math.round(+$('seed').value || 0)); }, { keepLayout: true });
 $('undo').onclick = async () => {
   const last = history.pop();
   if (last && !(await run('/api/view', last, { remember: false }))) history.push(last);
