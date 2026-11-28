@@ -187,6 +187,13 @@ func (s *State) Suggest() {
 	s.derive()
 }
 
+// Cut adds cuts to the split, dividing the numbers they sever. The layout goes.
+func (s *State) Cut(strokes []project.StrokeCut, fills []project.FillCut) {
+	segment.Cut(s.Elements, s.Project, strokes, fills)
+	s.Project.ClearLayout()
+	s.derive()
+}
+
 func (s *State) items(locks bool) []layout.Item {
 	items := make([]layout.Item, len(s.Groups))
 	for i, g := range s.Groups {

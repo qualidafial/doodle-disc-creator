@@ -1220,18 +1220,21 @@ $('drawing').addEventListener('pointerup', (e) => {
     // The reach shrinks with zoom, but always covers the width of the line.
     const width = Math.max(0, ...view.pieces.filter((pc) => pc.element === hit?.element).map((pc) => pc.width ?? 0));
     if (!hit || hit.d > Math.max(3 / zoom.k, width / 2)) return say('Click closer to a line, or drag across one.');
-    return edit((p) => { (p.strokeCuts ??= []).push({ element: hit.element, t: hit.t }); });
+    return addCuts([{ element: hit.element, t: hit.t }]);
   }
   const fills = crossed(start, at), strokes = strokesCrossed(start, at);
   if (!fills.length && !strokes.length) return say('That line does not cross anything.');
-  return edit((p) => {
-    // Lines are cut where crossed; filled shapes keep the whole cut line.
-    (p.strokeCuts ??= []).push(...strokes);
-    for (const element of fills) {
-      (p.fillCuts ??= []).push({ element, a: toSource(p.transform, start), b: toSource(p.transform, at) });
-    }
-  });
+  // Lines are cut where crossed; filled shapes keep the whole cut line.
+  const t = view.project.transform;
+  return addCuts(strokes, fills.map((element) => ({ element, a: toSource(t, start), b: toSource(t, at) })));
 });
+
+// addCuts has the server make new cuts, which divides the numbers they sever.
+function addCuts(strokeCuts, fillCuts = []) {
+  const project = clone(view.project);
+  clearLayout(project);
+  return run('/api/cut', { project, strokeCuts, fillCuts });
+}
 
 let wheelScale = 1, wheelTimer;
 $('drawing').addEventListener('wheel', (e) => {

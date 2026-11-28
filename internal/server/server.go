@@ -45,6 +45,7 @@ func New(defaults project.Params, loopback bool) http.Handler {
 	mux.HandleFunc("GET /api/config", s.config)
 	mux.HandleFunc("POST /api/new", s.create)
 	mux.HandleFunc("POST /api/view", s.view(func(*pipeline.State) (any, error) { return nil, nil }))
+	mux.HandleFunc("POST /api/cut", s.cut)
 	mux.HandleFunc("POST /api/suggest", s.view(func(st *pipeline.State) (any, error) {
 		st.Suggest()
 		return nil, nil
@@ -177,12 +178,39 @@ func (s *server) create(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusOK, buildView(st, nil))
 }
 
+// cut adds cuts to the posted project's split and returns the new state.
+func (s *server) cut(w http.ResponseWriter, r *http.Request) {
+	data, ok := read(w, r)
+	if !ok {
+		return
+	}
+	var req struct {
+		Project    json.RawMessage     `json:"project"`
+		StrokeCuts []project.StrokeCut `json:"strokeCuts"`
+		FillCuts   []project.FillCut   `json:"fillCuts"`
+	}
+	if err := json.Unmarshal(data, &req); err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	st, ok := s.openProject(w, req.Project)
+	if !ok {
+		return
+	}
+	st.Cut(req.StrokeCuts, req.FillCuts)
+	reply(w, http.StatusOK, buildView(st, nil))
+}
+
 // open reads a project from the request body.
 func (s *server) open(w http.ResponseWriter, r *http.Request) (*pipeline.State, bool) {
 	data, ok := read(w, r)
 	if !ok {
 		return nil, false
 	}
+	return s.openProject(w, data)
+}
+
+func (s *server) openProject(w http.ResponseWriter, data []byte) (*pipeline.State, bool) {
 	proj, err := project.Decode(data, s.defaults)
 	if err != nil {
 		fail(w, http.StatusBadRequest, err)

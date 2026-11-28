@@ -226,3 +226,43 @@ func TestFailedLayout(t *testing.T) {
 		t.Errorf("export: %d %s", w.Code, w.Body)
 	}
 }
+
+// Cutting through a chain of strokes leaves each side a number of its own.
+func TestCut(t *testing.T) {
+	h := New(project.Defaults(), true)
+	post := func(path string, body any) *project.Project {
+		data, _ := json.Marshal(body)
+		r := httptest.NewRequest("POST", path, bytes.NewReader(data))
+		r.Host = "localhost"
+		r.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != http.StatusOK {
+			t.Fatalf("%s: %d %s", path, w.Code, w.Body)
+		}
+		var v struct{ Project *project.Project }
+		if err := json.Unmarshal(w.Body.Bytes(), &v); err != nil {
+			t.Fatal(err)
+		}
+		return v.Project
+	}
+	proj := &project.Project{
+		Version: project.Version, Params: project.Defaults(), Transform: project.Transform{Scale: 1},
+		SVG: `<svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="black">` +
+			`<path d="M-30 0H-10"/><path d="M-10 0H10"/><path d="M10 0H30"/></svg>`,
+		Segments: []project.Segment{{Anchors: []project.Anchor{
+			{Element: 0, T: 0.5}, {Element: 1, T: 0.5}, {Element: 2, T: 0.5},
+		}}},
+	}
+	got := post("/api/cut", map[string]any{
+		"project": proj, "strokeCuts": []project.StrokeCut{{Element: 1, T: 0.5}},
+	})
+	if len(got.StrokeCuts) != 1 || len(got.Segments) != 2 {
+		t.Fatalf("cuts = %v, segments = %v", got.StrokeCuts, got.Segments)
+	}
+	for i, s := range got.Segments {
+		if len(s.Anchors) != 2 {
+			t.Errorf("number %d has %v", i+1, s.Anchors)
+		}
+	}
+}
