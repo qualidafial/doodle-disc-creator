@@ -35,6 +35,13 @@ async function main({ cdp, evaluate, until, idle, text, count, click, expect, sh
   await click('next');
   await new Promise((r) => setTimeout(r, 500));
   expect((await text('step')).startsWith('2 of'), `step: ${await text('step')}`);
+  // The number stepped to is selected, in the list and the drawing.
+  const stepSelects = await evaluate(`(() => {
+    const rows = [...document.querySelectorAll('#segments li')].flatMap((li, i) => (li.classList.contains('selected') ? [i + 1] : []));
+    const drawn = [...document.querySelectorAll('#drawing .piece.selected')].map((p) => p.textContent);
+    return rows.join() === '2' && drawn.length > 0 && drawn.every((t) => t === 'Number 2');
+  })()`);
+  expect(stepSelects, 'stepping did not select the number');
   await shoot('3-step');
   // The source art shows inside the cutouts filled so far, at its own width.
   const sources = await count('#disc .source');
@@ -124,12 +131,23 @@ async function main({ cdp, evaluate, until, idle, text, count, click, expect, sh
   const cutMarks = await count('#drawing .cutmark');
   const from = await middleOf('#top');
   const index = await evaluate("document.getElementById('top').dataset.cut");
+  const shownAngles = () => evaluate("[...document.querySelectorAll('#segments input[type=number]')].map((i) => i.value)");
+  // Whether every rotation now listed was listed before, no more than lost of
+  // them having gone.
+  const keptAngles = async (before, lost = 0) => {
+    const now = await shownAngles();
+    return now.length >= before.length - lost && now.every((a) => a !== '' && before.includes(a));
+  };
+  const laidAt = await shownAngles();
+  expect(laidAt.every((a) => a !== ''), `no layout before moving a cut: ${laidAt}`);
   await dragTo(from, { x: from.x + 30, y: from.y });
+  expect(`${await shownAngles()}` === `${laidAt}`, `dragging a cut point changed the rotations: ${laidAt} -> ${await shownAngles()}`);
   const moved = await middleOf(`#drawing .cutmark[data-cut="${index}"]`);
   expect(Math.abs(moved.x - from.x - 30) < 3 && Math.abs(moved.y - from.y) < 8, `cut point went from ${JSON.stringify(from)} to ${JSON.stringify(moved)}`);
   expect(await count('#drawing .cutmark') === cutMarks && await count('#drawing .piece') === pieces, 'dragging a cut point changed the cuts');
   await press(moved);
   expect(await count('#drawing .cutmark') === cutMarks - 1, 'clicking a cut point did not remove it');
+  expect(await keptAngles(laidAt, 1), `removing a cut point changed the rotations: ${laidAt} -> ${await shownAngles()}`);
   await click('undo');
   await click('undo');
 
@@ -153,7 +171,9 @@ async function main({ cdp, evaluate, until, idle, text, count, click, expect, sh
   await dragTo({ x: eye.left - 15, y: eye.y }, { x: eye.right + 15, y: eye.y });
   expect(await count('#drawing .handle') === 2 && await count('#drawing .piece') === pieces + 1, 'the shape was not cut');
   const end = await middleOf('#drawing .handle[data-end="b"]');
+  const filledAt = await shownAngles();
   await dragTo(end, { x: end.x, y: end.y + 8 });
+  expect(`${await shownAngles()}` === `${filledAt}`, `re-aiming a cut changed the rotations: ${filledAt} -> ${await shownAngles()}`);
   const aimed = await middleOf('#drawing .handle[data-end="b"]');
   expect(Math.abs(aimed.y - end.y - 8) < 1.5 && Math.abs(aimed.x - end.x) < 1.5, `handle went to ${JSON.stringify(aimed)}`);
   expect(await count('#drawing .piece') === pieces + 1, 're-aiming the cut lost it');
@@ -168,10 +188,28 @@ async function main({ cdp, evaluate, until, idle, text, count, click, expect, sh
   // A few pixels off the line is close enough.
   await press({ x: (other.x + aimed.x) / 2, y: (other.y + aimed.y) / 2 + 4 });
   expect(await count('#drawing .handle') === 0 && await count('#drawing .piece') === pieces, 'clicking the line did not remove the cut');
+  expect(await keptAngles(filledAt, 1), `removing a cut line changed the rotations: ${filledAt} -> ${await shownAngles()}`);
   for (let i = 0; i < 3; i++) await click('undo');
   expect(await count('#drawing .handle') === 0 && await count('#drawing .piece') === pieces, 'undo did not restore the drawing');
 
   await evaluate("document.querySelector('input[value=select]').click()");
+
+  // Merging and separating numbers keeps the rotations.
+  const ungrouped = await shownAngles();
+  await evaluate(`[0, 1].forEach((i) => document.querySelectorAll('#segments li')[i]
+    .dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: i > 0 })))`);
+  await click('merge');
+  const merged = await shownAngles();
+  expect(`${merged}` === `${ungrouped.filter((_, i) => i !== 1)}`, `merging changed the rotations: ${ungrouped} -> ${merged}`);
+  await evaluate("document.querySelector('#segments li').click()");
+  await click('separate');
+  const parted = await shownAngles();
+  // The parts of the first number follow it, all at its rotation.
+  const parts = parted.length - merged.length + 1;
+  expect(parts > 1 && `${parted}` === `${[...Array(parts).fill(merged[0]), ...merged.slice(1)]}`,
+    `separating changed the rotations: ${merged} -> ${parted}`);
+  await click('undo');
+  await click('undo');
 
   // Shift-drag selects by box: left to right what it encloses, right to left
   // what it touches.
@@ -478,7 +516,7 @@ async function main({ cdp, evaluate, until, idle, text, count, click, expect, sh
       numbers: listed.join(),
     };
   })()`);
-  const pick = (i) => evaluate(`document.querySelectorAll('#segments li')[${i}].dispatchEvent(new MouseEvent('click', { bubbles: true }))`);
+  const pick = (i, shiftKey = false) => evaluate(`document.querySelectorAll('#segments li')[${i}].dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: ${shiftKey} }))`);
   const angleApart = (a, b) => Math.abs((((a - b) % 360) + 540) % 360 - 180);
   // Where the tick of segment i is on screen, or would be at a rotation of
   // angle, however the preview disc is turned. The marker is at 12 o'clock.
@@ -518,10 +556,9 @@ async function main({ cdp, evaluate, until, idle, text, count, click, expect, sh
     + document.getElementById('segments').innerHTML`);
 
   {
-  // Select one segment and look at another, so that the preview disc is turned.
+  // Select two segments, which turns the preview disc to the second.
   await pick(1);
-  await click('next');
-  await click('next');
+  await pick(3, true);
   await new Promise((r) => setTimeout(r, 500));
   const laid = await rotations();
   const view = await state();
@@ -603,7 +640,7 @@ async function main({ cdp, evaluate, until, idle, text, count, click, expect, sh
   // Onto another segment's mark it goes all the same, with its conflicts shown.
   // Dragged while on show, the view stays with it.
   await pick(now);
-  await new Promise((r) => setTimeout(r, 100));
+  await new Promise((r) => setTimeout(r, 500));
   const onto = turned[(now + 3) % turned.length].angle;
   const over = await carry(now, onto);
   expect(await count('#disc .raised.red') === 1 && await evaluate("document.getElementById('status').classList.contains('error')"), `not marked red: ${await text('status')}`);
@@ -917,12 +954,15 @@ async function main({ cdp, evaluate, until, idle, text, count, click, expect, sh
   for (let i = 0; i < 6 && !renumbered; i++) renumbered = await follows('reroll', () => click('reroll'));
   expect(renumbered, 'rerolling never renumbered the selection');
   expect(await follows('undo', () => click('undo')), 'undo did not renumber the selection');
-  // The disc view follows its own segment, selected or not.
-  await click('next');
-  await click('next');
+  // The disc view follows its own segment, apart from the rest of a selection.
+  const first = (await state()).numbers.split(' ')[1] - 1;
+  await pick((first + 2) % await count('#segments li'), true);
   const apart = await state();
   expect(apart.shown !== apart.selected, 'the disc view did not move off the selection');
   for (let i = 0; i < 3; i++) await follows('reroll, looking elsewhere', () => click('reroll'));
+  // Back to the first of the two alone, whatever number it has now.
+  const both = await state();
+  await pick(both.numbers.match(/\d+/g).find((n) => +n !== both.step) - 1);
   // A typed angle renumbers the segment it is typed for, and its neighbours.
   const chosenAt = async () => (await state()).numbers.split(' ')[1] - 1;
   const turned = (await rotations())[await chosenAt()].angle;

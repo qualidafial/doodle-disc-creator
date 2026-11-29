@@ -8,6 +8,10 @@ Superseded in part by 0037: resizing the drawing by the wheel keeps the layout.
 
 Superseded in part by [0036](0036-no-rotation-locks.md): there are no locks, and **Lay out** never keeps an earlier layout.
 
+Superseded in part by 0040: moving or removing a cut keeps the layout.
+
+Superseded in part by 0041: merging and separating numbers keep the layout.
+
 **Behaviour.** A failed **Lay out** keeps its error message and also stores a complete placement in the project, in place of any earlier layout (Undo restores it). A stored layout that fails verification is shown with its conflicts as errors, instead of being hidden with warnings. Export requires a verified layout.
 
 **Least bad**, compared in order on exact measurements:

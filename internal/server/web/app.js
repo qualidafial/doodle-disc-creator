@@ -465,11 +465,7 @@ function renderSegments() {
       li.title = 'In conflict: see Issues';
     }
     li.onclick = (e) => {
-      if (e.target.closest(controls)) return;
-      if (!e.shiftKey) selected.clear();
-      view.pieces.forEach((pc, k) => { if (pc.segment === i) selected.add(k); });
-      step = i;
-      render();
+      if (!e.target.closest(controls)) selectSegment(i, e.shiftKey);
     };
     // Text dragged out of an angle input is not a row: only a row's own drag
     // carries rowType, and only that is taken.
@@ -492,6 +488,28 @@ function renderSegments() {
     list.insertBefore(suppressedRow(s), list.children[s.at] ?? null);
   }
   if (focus) rows[sameSegment(segments, focus.segment)]?.querySelectorAll(controls)[focus.at]?.focus();
+}
+
+// selectSegment selects the pieces of segment i, alone or added to the
+// selection, and turns the disc view to it.
+function selectSegment(i, add = false) {
+  if (!add) selected.clear();
+  view.pieces.forEach((pc, k) => { if (pc.segment === i) selected.add(k); });
+  step = i;
+  renderDrawing();
+  renderSegments();
+  showStep(true);
+}
+
+// stepBy moves the disc view along the numbers, selecting the one it comes to
+// and bringing its row into view.
+function stepBy(delta) {
+  const n = view.segments.length;
+  selectSegment((step + delta + n) % n);
+  // Only the list scrolls: scrolling the page could take the arrows away.
+  const pane = $('left').getBoundingClientRect();
+  const row = $('segments').querySelector('li.selected').getBoundingClientRect();
+  $('left').scrollTop += Math.min(0, row.top - pane.top) + Math.max(0, row.bottom - pane.bottom);
 }
 
 function suppressedRow(s) {
@@ -1185,6 +1203,35 @@ function moveHiddenEnds(p, cut, t) {
   }
 }
 
+// moveAnchors keeps the shown numbers either side of a stroke cut that is moving
+// to t with their pieces. An anchor is the middle of its piece, which a long move
+// would leave beyond the cut. A cut taken past the next one is not followed.
+function moveAnchors(p, cut, t) {
+  const { element } = cut;
+  const { closed } = view.elements[element];
+  const wrap1 = (u) => u - Math.floor(u);
+  const others = p.strokeCuts.filter((c) => c !== cut && c.element === element).map((c) => c.t);
+  let lo, hi, to = t;
+  if (closed) {
+    // A loop with one cut is a single piece, wherever the cut is.
+    if (!others.length) return;
+    lo = cut.t - Math.min(...others.map((u) => wrap1(cut.t - u)));
+    hi = cut.t + Math.min(...others.map((u) => wrap1(u - cut.t)));
+    to = lo + wrap1(t - lo);
+  } else {
+    lo = Math.max(0, ...others.filter((u) => u < cut.t));
+    hi = Math.min(1, ...others.filter((u) => u > cut.t));
+  }
+  if (to <= lo || to >= hi) return;
+  // The middles of the pieces before and after the cut, as they were and will be.
+  const sides = [[(lo + cut.t) / 2, (lo + to) / 2], [(cut.t + hi) / 2, (to + hi) / 2]];
+  for (const a of p.segments.flatMap((s) => s.anchors)) {
+    if (a.element !== element) continue;
+    const side = sides.find(([was]) => Math.abs(wrap1((a.t ?? 0) - was + 0.5) - 0.5) < 1e-6);
+    if (side) a.t = wrap1(side[1]);
+  }
+}
+
 // moveFillCut moves one end of a cut line, which may then cross other shapes.
 function moveFillCut(index, end, to) {
   const t = view.project.transform;
@@ -1199,7 +1246,7 @@ function moveFillCut(index, end, to) {
     say('That line does not cross a filled shape.', true);
     return renderDrawing();
   }
-  edit((p) => {
+  editInPlace((p) => {
     const at = p.fillCuts.findIndex((c) => sameLine(c, old));
     p.fillCuts = p.fillCuts.filter((c) => !sameLine(c, old));
     p.fillCuts.splice(at, 0, ...targets.map((element) => ({ element, a: next.a, b: next.b })));
@@ -1290,9 +1337,10 @@ $('drawing').addEventListener('pointerup', (e) => {
     const held = drag;
     drag = null;
     if (held.cut !== undefined) {
-      return edit((p) => {
+      return editInPlace((p) => {
         if (!moved) return p.strokeCuts.splice(held.cut, 1);
         moveHiddenEnds(p, p.strokeCuts[held.cut], held.t);
+        moveAnchors(p, p.strokeCuts[held.cut], held.t);
         p.strokeCuts[held.cut].t = held.t;
       });
     }
@@ -1309,7 +1357,7 @@ $('drawing').addEventListener('pointerup', (e) => {
   if (mode() !== 'cut') return;
   if (!moved) {
     if (line !== undefined) {
-      return edit((p) => {
+      return editInPlace((p) => {
         const gone = p.fillCuts[line];
         p.fillCuts = p.fillCuts.filter((c) => !sameLine(c, gone));
       });
@@ -1403,21 +1451,22 @@ function selection(suppressed) {
 
 const key = (v) => JSON.stringify(v);
 
-// setHidden changes which parts are suppressed. The server moves their numbers
-// in and out of the suppressed ones. A layout stays: only the numbers concerned
-// leave it or join it.
-function setHidden(change) {
+// editInPlace applies a change that keeps a layout: to the suppressed parts, whose
+// numbers the server moves in and out of the suppressed ones, to the cuts by
+// moving or removing them, or to the grouping of pieces. Numbers left keep their
+// rotations; only those concerned leave the layout or join it.
+function editInPlace(change) {
   if (!view.placed) return edit(change);
   const project = clone(view.project);
   change(project);
   return run('/api/adjust', project);
 }
 
-const suppressPieces = (pieces) => setHidden((p) => { (p.hidden ??= []).push(...pieces.map((pc) => pc.hide)); });
+const suppressPieces = (pieces) => editInPlace((p) => { (p.hidden ??= []).push(...pieces.map((pc) => pc.hide)); });
 
 function restorePieces(pieces) {
   const keys = new Set(pieces.map((pc) => key(pc.hide)));
-  setHidden((p) => { p.hidden = (p.hidden ?? []).filter((h) => !keys.has(key(h))); });
+  editInPlace((p) => { p.hidden = (p.hidden ?? []).filter((h) => !keys.has(key(h))); });
 }
 
 function suppress() {
@@ -1432,24 +1481,39 @@ function restore() {
   restorePieces(picked);
 }
 
+// replaceNumbers puts in place of each shown number those that change returns
+// for it. Suppressed numbers keep their places among them.
+function replaceNumbers(p, change) {
+  const rows = [...p.segments];
+  for (const s of p.suppressed ?? []) rows.splice(s.at, 0, s);
+  const next = rows.flatMap((s) => ('at' in s ? [s] : change(s)));
+  next.forEach((s, at) => { if ('at' in s) s.at = at; });
+  p.segments = next.filter((s) => !('at' in s));
+}
+
+// regroup merges the selected pieces into the first of their numbers, or gives
+// each a number of its own. A layout stays: the merged number keeps its
+// rotation, and a number split off is listed after the one it came off, at the
+// same rotation.
 function regroup(merge) {
   const picked = selection(false);
   if (!picked.length) return say('Select pieces in the drawing first.', true);
   const keys = new Set(picked.map((pc) => key(pc.anchor)));
   const target = Math.min(...picked.map((pc) => pc.segment));
   selected.clear();
-  edit((p) => {
-    p.segments.forEach((s, i) => {
-      if (merge && i === target) return;
-      s.anchors = s.anchors.filter((a) => !keys.has(key(a)));
+  editInPlace((p) => {
+    const into = p.segments[target];
+    replaceNumbers(p, (s) => {
+      const off = s.anchors.filter((a) => keys.has(key(a)));
+      const kept = s.anchors.filter((a) => !keys.has(key(a)));
+      if (merge) {
+        s.anchors = s === into ? [...kept, ...picked.map((pc) => pc.anchor)] : kept;
+        return s.anchors.length ? [s] : [];
+      }
+      // With every piece picked, the first stays as the number itself.
+      const parts = [...(kept.length ? [kept] : []), ...off.map((a) => [a])];
+      return parts.map((anchors) => ({ ...clone(s), anchors }));
     });
-    if (merge) {
-      const have = new Set(p.segments[target].anchors.map(key));
-      p.segments[target].anchors.push(...picked.map((pc) => pc.anchor).filter((a) => !have.has(key(a))));
-    } else {
-      p.segments.push(...picked.map((pc) => ({ anchors: [pc.anchor] })));
-    }
-    p.segments = p.segments.filter((s) => s.anchors.length);
   });
 }
 
@@ -1498,8 +1562,8 @@ $('preset').onchange = () => {
   $('preset').value = '';
   if (preset) setParams((p) => Object.assign(p, preset.values));
 };
-$('prev').onclick = () => { step = (step + view.segments.length - 1) % view.segments.length; showStep(true); };
-$('next').onclick = () => { step = (step + 1) % view.segments.length; showStep(true); };
+$('prev').onclick = () => stepBy(-1);
+$('next').onclick = () => stepBy(1);
 $('hideDisc').onchange = () => showStep(false);
 $('showSource').onchange = () => showStep(false);
 for (const radio of document.querySelectorAll('input[name=mode]')) radio.onchange = () => view && renderDrawing();

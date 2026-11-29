@@ -68,6 +68,20 @@ func TestCutKeepsLayout(t *testing.T) {
 			if !s.Placed || s.Laid {
 				t.Errorf("in order %v, %s: placed %v, laid %v", inOrder, kind, s.Placed, s.Laid)
 			}
+			// Removing the cut again, as the UI does, restores the layout.
+			s.Project.StrokeCuts, s.Project.FillCuts = nil, nil
+			s.derive()
+			s.Adjust()
+			got = nil
+			for _, sg := range s.Project.Segments {
+				if sg.Angle == nil {
+					t.Fatalf("in order %v, %s removed: a number lost its rotation", inOrder, kind)
+				}
+				got = append(got, *sg.Angle)
+			}
+			if !slices.Equal(got, before) || !s.Laid {
+				t.Fatalf("in order %v, %s removed: rotations %v, want %v; laid %v", inOrder, kind, got, before, s.Laid)
+			}
 		}
 	}
 }
