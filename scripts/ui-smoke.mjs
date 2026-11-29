@@ -750,6 +750,25 @@ async function main({ cdp, evaluate, until, idle, text, count, click, expect, sh
   await click('undo');
   expect(await turns() === stoodAt, 'undo did not restore the layout');
 
+  // The wheel resizes it, keeping the layout, and asks once the wheel rests.
+  await evaluate('window.asked = []');
+  const scale = () => evaluate("+document.querySelector('[data-t=scale]').value");
+  const unscaled = await scale();
+  for (let i = 0; i < 4; i++) {
+    await cdp.send('Input.dispatchMouseEvent', { type: 'mouseWheel', ...centre, deltaX: 0, deltaY: 30 });
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  const preview = await evaluate("document.querySelector('#drawing .art').getAttribute('transform')");
+  const factor = Math.exp(-120 * 0.0008);
+  expect(Math.abs(+preview.slice(6, -1) - factor) < 1e-6, `resize preview: ${preview}`);
+  expect(await evaluate('window.asked.length') === 0, 'asked while the wheel was turning');
+  await until('the resize', `${idle} && window.asked.length > 0`);
+  expect(`${await evaluate('window.asked')}` === '/api/adjust', `resize asked ${await evaluate('window.asked')}`);
+  expect(Math.abs(await scale() - unscaled * factor) < 1e-3, `scale ${unscaled} -> ${await scale()}, want a factor of ${factor}`);
+  expect(await turns() === stoodAt && await count('#disc .raised') > 0, `the resize lost the layout: ${await text('status')}`);
+  await click('undo');
+  expect(await scale() === unscaled && await turns() === stoodAt, 'undo did not reverse the resize');
+
   // A layout with conflicts is shown with them. Two of these strokes are so
   // close that they collide at equal rotations; there is room to spare.
   await evaluate("document.querySelector('input[value=select]').click()");

@@ -67,7 +67,10 @@ async function run(path, body, { remember = true, fresh = false } = {}) {
   markInvalid([]);
   const before = view && clone(view.project);
   const adopt = (next) => {
-    if (fresh) dropStep();
+    if (fresh) {
+      dropStep();
+      dropResize();
+    }
     if (remember && before) {
       history.push(before);
       if (history.length > 50) history.shift();
@@ -358,6 +361,7 @@ function renderDrawing() {
     });
   }
   if (zoomable()) applyZoom();
+  showResize();
   svg.classList.toggle('cut', mode() === 'cut');
   svg.classList.toggle('move', mode() === 'move');
   $('modeHelp').textContent = {
@@ -1204,6 +1208,8 @@ function moveFillCut(index, end, to) {
 
 $('drawing').addEventListener('pointerdown', (e) => {
   if (!view || busy) return;
+  // A resize still waiting is applied first, and the drawing grabbed again after.
+  if (resizing.factor !== 1) return settleResize();
   if (zoomable() && (e.button === 1 || (mode() === 'cut' && e.button === 0 && e.shiftKey))) {
     e.preventDefault(); // no autoscroll on the middle button
     $('drawing').setPointerCapture(e.pointerId);
@@ -1328,24 +1334,64 @@ function addCuts(strokeCuts, fillCuts = []) {
   return run('/api/cut', { project, strokeCuts, fillCuts });
 }
 
-let wheelScale = 1, wheelTimer;
+// --- resizing the drawing by the wheel --------------------------------------
+
+// The wheel resizes the drawing in Move mode. The art is scaled at once, and the
+// server asked only after the wheel has rested this long, in ms.
+const resizePause = 500;
+// factor is the resizing not yet asked for, and sent the one last asked for,
+// with the view it applies to.
+const resizing = { factor: 1, sent: null, timer: 0 };
+
+// showResize scales the art as far as the view on show falls short of the wheel.
+function showResize() {
+  const sent = resizing.sent?.of === view ? resizing.sent.factor : 1;
+  $('drawing').querySelector('.art').setAttribute('transform', `scale(${sent * resizing.factor})`);
+}
+
+function dropResize() {
+  clearTimeout(resizing.timer);
+  resizing.factor = 1;
+}
+
+// settleResize resizes the drawing about the disc centre, as soon as no request
+// is running. A layout stays, as with a change of setting: its rotations are
+// kept and its numbers, moved along with the art, placed again where they no
+// longer work.
+async function settleResize() {
+  clearTimeout(resizing.timer);
+  if (busy) {
+    resizing.timer = setTimeout(settleResize, resizePause);
+    return;
+  }
+  const k = resizing.factor;
+  resizing.factor = 1;
+  // Scrolled there and back, the drawing stays as it was.
+  if (Math.abs(k - 1) < 1e-9) return showResize();
+  const project = clone(view.project);
+  const t = project.transform;
+  t.scale *= k;
+  t.dx *= k;
+  t.dy *= k;
+  for (const s of project.segments) s.labels &&= s.labels.map(({ x, y }) => ({ x: x * k, y: y * k }));
+  resizing.sent = { factor: k, of: view };
+  if (!(await run(view.placed ? '/api/adjust' : '/api/view', project))) {
+    resizing.sent = null;
+    renderDrawing();
+  }
+}
+
 $('drawing').addEventListener('wheel', (e) => {
   if (!view) return;
   e.preventDefault();
-  if (zoomable()) {
-    // Some browsers report lines rather than pixels.
-    if (!drag) zoomAt(e, Math.exp(-e.deltaY * (e.deltaMode === 1 ? 16 : 1) * 0.002));
-    return;
-  }
-  wheelScale *= Math.exp(-e.deltaY * 0.0008);
-  $('drawing').querySelector('.art').setAttribute('transform', `scale(${wheelScale})`);
-  clearTimeout(wheelTimer);
-  wheelTimer = setTimeout(() => {
-    const k = wheelScale;
-    wheelScale = 1;
-    // Resize about the disc centre.
-    place((t) => { t.scale *= k; t.dx *= k; t.dy *= k; });
-  }, 250);
+  if (drag) return;
+  // Some browsers report lines rather than pixels.
+  const delta = e.deltaY * (e.deltaMode === 1 ? 16 : 1);
+  if (zoomable()) return zoomAt(e, Math.exp(-delta * 0.002));
+  resizing.factor *= Math.exp(-delta * 0.0008);
+  showResize();
+  clearTimeout(resizing.timer);
+  resizing.timer = setTimeout(settleResize, resizePause);
 }, { passive: false });
 
 // --- controls -------------------------------------------------------------
