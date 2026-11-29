@@ -16,29 +16,22 @@ const (
 	seatSpread = 24
 )
 
-// seat gives a rotation to each unlocked number that has none in the layout the
-// others are in, as when a suppressed one comes back, without turning any other.
+// seat gives a rotation to each number that has none in the layout the others
+// are in, as when a suppressed one comes back, without turning any other.
 // It takes the rotation the number last had if that does no harm, else a free
 // one, else the least harmful tried. Without a layout to join it does nothing.
 func (s *State) seat() {
 	segments := s.Project.Segments
 	var seated, joining []int
 	for i, sg := range segments {
-		switch {
-		case sg.Angle != nil && len(sg.Labels) > 0:
+		if sg.Angle != nil && len(sg.Labels) > 0 {
 			seated = append(seated, i)
-		case !sg.Locked:
+		} else {
 			joining = append(joining, i)
 		}
 	}
 	if len(seated) == 0 {
 		return
-	}
-	// A locked number goes where it is locked, so the rest make way for it.
-	for i, sg := range segments {
-		if sg.Locked && sg.Angle != nil && len(sg.Labels) == 0 {
-			seated = append(seated, i)
-		}
 	}
 	for _, i := range joining {
 		slices.Sort(seated)
@@ -50,7 +43,7 @@ func (s *State) seat() {
 
 // rotationFor chooses the rotation of segment i among the seated ones.
 func (s *State) rotationFor(i int, seated []int, p project.Params) float64 {
-	all := s.items(false)
+	all := s.items()
 	at, _ := slices.BinarySearch(seated, i)
 	with := slices.Insert(slices.Clone(seated), at, i)
 	items := make([]layout.Item, len(with))

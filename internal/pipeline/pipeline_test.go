@@ -186,55 +186,6 @@ func TestTooManySegments(t *testing.T) {
 	t.Log(f.Message)
 }
 
-func TestLockedAngle(t *testing.T) {
-	s, err := New(load(t, "face.svg"), project.Defaults())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.AutoFit(); err != nil {
-		t.Fatal(err)
-	}
-	a := 90.0
-	s.Project.Segments[0].Angle, s.Project.Segments[0].Locked = &a, true
-	anchors := s.Project.Segments[0].Anchors
-	if _, err := s.Layout(); err != nil {
-		t.Fatal(err)
-	}
-	// The segment may have been renumbered; the lock goes with it.
-	i := slices.IndexFunc(s.Project.Segments, func(sg project.Segment) bool { return sg.Locked })
-	if i < 0 || !reflect.DeepEqual(s.Project.Segments[i].Anchors, anchors) {
-		t.Fatalf("lock moved to segment %d", i+1)
-	}
-	if got := *s.Project.Segments[i].Angle; math.Abs(got-90) > 0.5 {
-		t.Errorf("locked angle moved to %v", got)
-	}
-}
-
-func TestAutoFitReleasesLocks(t *testing.T) {
-	s, err := New(load(t, "face.svg"), project.Defaults())
-	if err != nil {
-		t.Fatal(err)
-	}
-	autofit := func() {
-		if _, err := s.AutoFit(); err != nil {
-			t.Fatal(err)
-		}
-	}
-	autofit()
-	a := 90.0
-	s.Project.Segments[0].Angle, s.Project.Segments[0].Locked = &a, true
-	// A drawing left where it was keeps its locks.
-	autofit()
-	if sg := s.Project.Segments[0]; !sg.Locked || sg.Angle == nil {
-		t.Fatalf("lock lost without a move: %+v", sg)
-	}
-	s.Project.Transform.DX++
-	autofit()
-	if sg := s.Project.Segments[0]; sg.Locked || sg.Angle != nil {
-		t.Errorf("lock kept through a move: %+v", sg)
-	}
-}
-
 func TestCutAndMergeKeepAssignments(t *testing.T) {
 	svg := `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><path d="M10 10L90 10" fill="none" stroke="black"/></svg>`
 	p := project.Defaults()
@@ -353,8 +304,8 @@ func TestShrinkHeights(t *testing.T) {
 	}
 }
 
-// By default the numbers run in order around the disc. Laying out again with
-// every rotation locked must then succeed and keep both.
+// By default the numbers run in order around the disc. Laying out the
+// renumbered drawing again then changes nothing.
 func TestNumbersRunAroundTheDisc(t *testing.T) {
 	for _, file := range []string{"face.svg", "shapes.svg"} {
 		for seed := range uint64(3) {
@@ -382,12 +333,8 @@ func TestNumbersRunAroundTheDisc(t *testing.T) {
 				return angles
 			}
 			first := layOut()
-			for i := range s.Project.Segments {
-				s.Project.Segments[i].Locked, s.Project.Segments[i].Labels = true, nil
-			}
-			s.derive()
-			if held := layOut(); !slices.Equal(first, held) {
-				t.Errorf("%s seed %d: locked rotations changed: %v, then %v", file, seed+1, first, held)
+			if again := layOut(); !slices.Equal(first, again) {
+				t.Errorf("%s seed %d: rotations changed: %v, then %v", file, seed+1, first, again)
 			}
 		}
 	}

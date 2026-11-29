@@ -51,10 +51,10 @@ const (
 )
 
 // Compromise returns the least bad complete layout it finds for items that have
-// no valid one: every item has an angle and every cutout a number. Locked
-// angles are kept. The result is graded by Damage and normally leaves all but a
-// few segments free of problems; it may happen to pass Verify. The same input
-// and seed always give the same result.
+// no valid one: every item has an angle and every cutout a number. The result
+// is graded by Damage and normally leaves all but a few segments free of
+// problems; it may happen to pass Verify. The same input and seed always give
+// the same result.
 func Compromise(items []Item, p project.Params, seed uint64, logf Logf) (*Result, error) {
 	if len(items) == 0 {
 		return nil, errors.New("layout: nothing to place")
@@ -126,7 +126,7 @@ func Compromise(items []Item, p project.Params, seed uint64, logf Logf) (*Result
 		angles := make([]float64, len(items))
 		prefer := make([][]geom.Pt, len(items))
 		for i := range sorted {
-			angles[i] = s.angleAt(i, a.shifts[i])
+			angles[i] = s.g.angleOf(a.shifts[i])
 			if a.labels[i] == nil {
 				continue
 			}
@@ -338,14 +338,10 @@ func (f *fitter) move(u int, out []int) {
 		}
 	}
 	var best []int
-	if sh := s.items[u].shift; sh >= 0 {
-		best = []int{sh}
-	} else {
-		least := slices.Min(f.load)
-		for b, v := range f.load {
-			if v == least {
-				best = append(best, b)
-			}
+	least := slices.Min(f.load)
+	for b, v := range f.load {
+		if v == least {
+			best = append(best, b)
 		}
 	}
 	for _, o := range out {
@@ -514,10 +510,6 @@ func (f *fitter) rest() compromise {
 	slices.SortStableFunc(out, func(a, b int) int { return cmp.Compare(s.items[b].weight, s.items[a].weight) })
 	for range restPasses {
 		for _, o := range out {
-			if sh := s.items[o].shift; sh >= 0 {
-				f.shifts[o], placed[o] = sh, true
-				continue
-			}
 			clear(f.load)
 			for j := range n {
 				if j == o || !placed[j] {

@@ -104,12 +104,6 @@ func TestRimBandExcludesRotations(t *testing.T) {
 		t.Error("the search allows it")
 	}
 
-	// Locked there, the layout fails and names both.
-	lock := res.Placements[0].Angle
-	items[0].Angle, items[2].Angle = &lock, &bad
-	if _, err := Solve(items, p, 1, nil); err == nil || !strings.Contains(err.Error(), "locked segments 1 and 3 collide") {
-		t.Errorf("got %v", err)
-	}
 }
 
 // Many cutouts in the band crowd out rim marks; a compromise still marks only a

@@ -67,7 +67,7 @@ func HiddenParts(pieces []Piece, t project.Transform) []project.Hidden {
 
 // SortNumbers divides the list of numbers into those shown and those
 // suppressed, going by their pieces. A number whose pieces are all hidden is
-// suppressed, keeping its place and its lock, and returns once they show again.
+// suppressed, keeping its place and rotation, and returns once they show again.
 // One with pieces of both kinds divides in two. Hidden pieces in no number get
 // one each, at the end. Shown pieces in no number are left to Assign.
 func SortNumbers(pieces []Piece, segs []project.Segment, suppressed []project.Suppressed,

@@ -1,7 +1,6 @@
 package pipeline
 
 import (
-	"slices"
 	"testing"
 
 	"github.com/qualidafial/doodle-disc-creator/internal/project"
@@ -17,13 +16,11 @@ func TestClearanceRepairs(t *testing.T) {
 	if _, err := s.Clearance(0); err == nil {
 		t.Error("clearance without a layout")
 	}
-	lockTogether(s, 30)
-	_, err = s.Layout()
-	kept(t, s, err)
+	clash(t, s, 30)
 	if _, err := s.Clearance(3); err == nil {
 		t.Error("clearance of a missing segment")
 	}
-	i := lockedNumbers(s)[0] - 1
+	i := turnedTo(s, 30)
 	free, err := s.Clearance(i)
 	if err != nil {
 		t.Fatal(err)
@@ -45,7 +42,7 @@ func TestClearanceRepairs(t *testing.T) {
 	if !s.Laid {
 		t.Errorf("turned to %g: %+v", a, s.Issues)
 	}
-	if !slices.ContainsFunc(s.Project.Segments, func(sg project.Segment) bool { return sg.Locked && *sg.Angle == a }) {
-		t.Errorf("the lock at %g is gone: %+v", a, s.Project.Segments)
+	if turnedTo(s, a) < 0 {
+		t.Errorf("no segment is at %g: %+v", a, s.Project.Segments)
 	}
 }

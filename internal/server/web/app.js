@@ -109,9 +109,7 @@ function summary() {
   if (errors) parts.push(`${errors} errors to fix`);
   if (view.laid) {
     parts.push('laid out');
-    if (view.result?.kept) {
-      parts.push('kept the current one, with its locked rotations');
-    } else if (view.result?.spread !== undefined) {
+    if (view.result?.spread !== undefined) {
       parts.push(`closest rotations ${view.result.spread.toFixed(1)}° apart`);
       parts.push(`least number clearance ${view.result.clarity.toFixed(1)} mm`);
     }
@@ -133,7 +131,7 @@ function clearLayout(project) {
   delete project.digitHeight;
   for (const s of numbersOf(project)) {
     delete s.labels;
-    if (!s.locked) delete s.angle;
+    delete s.angle;
   }
 }
 
@@ -149,32 +147,15 @@ function edit(change, { keepLayout = false } = {}) {
   return run('/api/view', project);
 }
 
-// releasing runs an action that may move or resize the drawing, and says so if
-// that cost any locks.
-async function releasing(action) {
-  const locked = () => numbersOf(view.project).some((s) => s.locked);
-  const had = view && locked();
-  if ((await action()) && had && !locked()) {
-    say(`${$('status').textContent} · locks released, as the drawing moved (Undo restores them)`,
-      $('status').classList.contains('error'));
-  }
-}
+// place changes where the drawing lies on the disc.
+const place = (change) => edit((p) => change(p.transform));
 
-// place changes where the drawing lies on the disc. Locked rotations were chosen
-// for where it was, so they are released.
-function place(change) {
-  return releasing(() => edit((p) => {
-    change(p.transform);
-    for (const s of numbersOf(p)) s.locked = false;
-  }));
-}
-
-// turn locks a segment of a layout at a new rotation. The rest of the layout is
+// turn gives a segment of a layout a new rotation. The rest of the layout is
 // kept and the numbers placed again, so that conflicts show, or clear, at once.
 async function turn(index, degrees) {
   const project = clone(view.project);
   const segment = project.segments[index];
-  Object.assign(segment, { angle: degrees, locked: true });
+  segment.angle = degrees;
   if (!(await run('/api/adjust', project))) return;
   // Numbers in order around the disc may have moved the segment in the list.
   const now = sameSegment(view.project.segments, segment);
@@ -421,15 +402,13 @@ function zoomAt(event, factor) {
 // angleShown is a segment's rotation as its field shows it.
 const angleShown = (s) => (s.angle === undefined ? '' : `${+s.angle.toFixed(1)}`);
 
-// setAngle applies the value of segment i's angle field.
+// setAngle applies the value of segment i's angle field. An emptied field takes
+// the segment's angle back.
 function setAngle(i, value) {
-  const degrees = wrap(+value);
-  if (value !== '' && view.placed) return turn(i, degrees);
-  return edit((p) => {
-    const seg = p.segments[i];
-    if (value === '') { delete seg.angle; seg.locked = false; }
-    else { seg.angle = degrees; seg.locked = true; }
-  });
+  if (value !== '') return turn(i, wrap(+value));
+  renderSegments();
+  renderDisc();
+  report();
 }
 
 // A row's controls, any of which may have the focus.
@@ -449,7 +428,8 @@ function renderSegments() {
   const faulty = conflicting();
   segments.forEach((s, i) => {
     const angle = html('input', {
-      type: 'number', step: 1, min: 0, max: 360, placeholder: 'angle', title: 'Disc rotation; typing a value locks it',
+      type: 'number', step: 1, min: 0, max: 360, placeholder: 'angle', title: 'Disc rotation',
+      disabled: !view.placed,
       value: stepped && sameSegment([s], stepped.segment) === 0 ? stepped.value : angleShown(s),
     });
     angle.oninput = (e) => {
@@ -466,8 +446,6 @@ function renderSegments() {
       e.preventDefault();
       settleAngle();
     };
-    const lock = html('input', { type: 'checkbox', checked: !!s.locked, disabled: s.angle === undefined, title: 'Lock rotation' });
-    lock.onchange = () => edit((p) => { p.segments[i].locked = lock.checked; }, { keepLayout: true });
     const move = (delta) => reorder(i, i + delta);
     // Layout overwrites the order when it numbers around the disc.
     const fixed = view.project.params.numbersInOrder;
@@ -477,7 +455,7 @@ function renderSegments() {
     const swatch = html('span', { className: 'swatch' });
     swatch.style.background = color(i);
     const li = html('li', { draggable: !fixed, className: picked(i) ? 'selected' : '' },
-      swatch, html('span', { className: 'num', textContent: i + 1 }), angle, lock, up, down);
+      swatch, html('span', { className: 'num', textContent: i + 1 }), angle, up, down);
     if (faulty.has(i)) {
       li.classList.add('conflict');
       li.title = 'In conflict: see Issues';
@@ -522,7 +500,7 @@ function suppressedRow(s) {
   }, html('span', { className: 'swatch' }),
   eye('Suppressed: show this number again', false, () => restorePieces(mine.map((k) => view.pieces[k]))),
   html('span', { className: 'num', textContent: '–' }),
-  html('span', { textContent: s.locked ? `Suppressed, locked at ${+s.angle.toFixed(1)}°` : 'Suppressed' }));
+  html('span', { textContent: 'Suppressed' }));
   li.onclick = (e) => {
     if (e.target.closest('button')) return;
     if (!e.shiftKey) selected.clear();
@@ -974,8 +952,8 @@ function setParams(change) {
   renderParams();
 }
 
-// applyParams puts new settings to the layout as it stands: rotations and locks
-// stay, numbers that no longer work are placed again, and conflicts show. Only
+// applyParams puts new settings to the layout as it stands: rotations stay,
+// numbers that no longer work are placed again, and conflicts show. Only
 // Lay out chooses afresh.
 function applyParams(params) {
   const project = clone(view.project);
@@ -1447,13 +1425,13 @@ $('suggest').onclick = () => {
   }
 };
 $('clearSplits').onclick = () => {
-  if (!confirm('Remove all cuts and numbering, including locked angles?')) return;
+  if (!confirm('Remove all cuts and numbering?')) return;
   selected.clear();
   document.querySelector('input[name=mode][value=cut]').checked = true;
   // With no segments listed, the server gives each uncut shape its own number.
   edit((p) => { p.strokeCuts = []; p.fillCuts = []; p.segments = []; delete p.suppressed; });
 };
-$('autofit').onclick = () => releasing(() => run('/api/autofit', view.project));
+$('autofit').onclick = () => run('/api/autofit', view.project);
 $('layout').onclick = () => run('/api/layout', view.project);
 $('reroll').onclick = () => run('/api/layout', { ...view.project, seed: view.project.seed + 1 });
 // The seed counts only at the next Lay out.

@@ -277,10 +277,10 @@ async function main({ cdp, evaluate, until, idle, text, count, click, expect, sh
   await evaluate("document.getElementById('p-numbersInOrder').click()");
   await until('the draggable rows', `${idle} && document.querySelector('#segments li').draggable`);
   const rows = await count('#segments li');
-  // A locked angle tells the second row apart, and enables its checkbox.
-  await evaluate(`${angle}.value = '22'; ${angle}.dispatchEvent(new Event('change'))`);
-  await settled();
-  const placeOfMarked = () => evaluate("[...document.querySelectorAll('#segments input[type=number]')].findIndex((i) => i.value === '22') + 1");
+  // The selection, which follows its pieces, tells the second row apart.
+  const mark = () => evaluate("document.querySelectorAll('#segments li')[1].click()");
+  await mark();
+  const placeOfMarked = () => evaluate("[...document.querySelectorAll('#segments li')].findIndex((li) => li.classList.contains('selected')) + 1");
   // Intercepted drags are dropped by hand. The page counts them as they start.
   let carried;
   cdp.on('Input.dragIntercepted', ({ data }) => { carried = data; });
@@ -307,7 +307,7 @@ async function main({ cdp, evaluate, until, idle, text, count, click, expect, sh
   const restored = async (what) => expect(await count('#segments li[draggable=true]') === rows, `${what}: a row is no longer draggable`);
   const elsewhere = await middleOf('#segments li:nth-child(4) .num');
   const outside = await middleOf('#drawing');
-  for (const control of ['input[type=number]', 'input[type=checkbox]', 'button:nth-of-type(1)', 'button:nth-of-type(2)']) {
+  for (const control of ['input[type=number]', 'button:nth-of-type(1)', 'button:nth-of-type(2)']) {
     for (const to of [elsewhere, outside]) {
       // Drop any selection, which would be dragged as text.
       await evaluate(`${angle}.blur(); ${angle}.value = '0'; ${angle}.value = '22'`);
@@ -338,7 +338,8 @@ async function main({ cdp, evaluate, until, idle, text, count, click, expect, sh
   expect(await haul({ x: text2.left + 14, y: text2.y }, elsewhere), 'the selected text was not dragged');
   expect(await evaluate(`${angle}.value`) === '3.000000', 'dropping text on a row reordered the list');
   await restored('after dragging text');
-  await evaluate(`${angle}.blur(); ${angle}.value = '22'`);
+  await evaluate(`${angle}.blur()`);
+  await mark();
   // Anywhere else, a row drags.
   for (const part of ['.num', '.swatch']) {
     const started = await haul(await middleOf(`#segments li:nth-child(2) ${part}`), elsewhere);
@@ -347,7 +348,6 @@ async function main({ cdp, evaluate, until, idle, text, count, click, expect, sh
     await click('undo');
   }
   await cdp.send('Input.setInterceptDrags', { enabled: false });
-  await click('undo');
   await click('undo');
   expect(await count('#segments li[draggable=true]') === 0, 'undo did not restore numbering around the disc');
   }
@@ -444,7 +444,7 @@ async function main({ cdp, evaluate, until, idle, text, count, click, expect, sh
   expect(angles.every((a, i) => i === 0 || a >= angles[i - 1]), `not numbered around the rim: ${angles}; status: ${numbered}`);
   await shoot('6-numbered');
 
-  // Rim marks drag with the mouse, turning and locking one segment. Watch what
+  // Rim marks drag with the mouse, turning one segment. Watch what
   // is asked.
   await evaluate(`(() => {
     const real = window.fetch;
@@ -457,8 +457,10 @@ async function main({ cdp, evaluate, until, idle, text, count, click, expect, sh
     };
   })()`);
   const rotations = () => evaluate(`[...document.querySelectorAll('#segments li')].map((li) => ({
-    angle: +li.querySelector('input[type=number]').value, locked: li.querySelector('input[type=checkbox]').checked,
+    angle: +li.querySelector('input[type=number]').value,
   }))`);
+  // The number turned closest to a rotation.
+  const nearest = (all, angle) => all.reduce((best, r, i) => (angleApart(r.angle, angle) < angleApart(all[best].angle, angle) ? i : best), 0);
   const disabled = (id) => evaluate(`document.getElementById('${id}').disabled`);
   // The segment the disc view is on, and the selection, by their pieces; and
   // the numbers the list highlights.
@@ -524,7 +526,7 @@ async function main({ cdp, evaluate, until, idle, text, count, click, expect, sh
   const laid = await rotations();
   const view = await state();
   expect((await text('status')).includes('laid out') || await count('#disc .conflict') === 0, 'not a valid layout');
-  expect(view.shown !== view.selected && laid.every((s) => !s.locked) && await count('#disc .grip') === laid.length, `before dragging: ${JSON.stringify(view)}`);
+  expect(view.shown !== view.selected && await count('#disc .grip') === laid.length, `before dragging: ${JSON.stringify(view)}`);
 
   // Take a segment that is not on show to a clear place under another number.
   const onShow = view.step - 1;
@@ -583,11 +585,11 @@ async function main({ cdp, evaluate, until, idle, text, count, click, expect, sh
   let since = Date.now();
   await release(there);
   console.log(`rim drop took ${Date.now() - since} ms`);
-  // It is locked there and renumbered; the view stays where it was.
+  // It is turned there and renumbered; the view stays where it was.
   const turned = await rotations();
-  const now = turned.findIndex((s) => s.locked);
+  const now = nearest(turned, goal);
   expect(now === rank(held, goal) && now !== held, `segment ${held + 1} became ${now + 1}, want ${rank(held, goal) + 1}`);
-  expect(angleApart(turned[now].angle, goal) < 1 &&turned.filter((s) => s.locked).length === 1, `dropped at ${JSON.stringify(turned[now])}, want ${goal}`);
+  expect(angleApart(turned[now].angle, goal) < 1, `dropped at ${JSON.stringify(turned[now])}, want ${goal}`);
   expect(turned.every((s, i) => i === 0 || s.angle >= turned[i - 1].angle), `not numbered around the rim: ${JSON.stringify(turned)}`);
   const others = (all, skip) => `${all.filter((_, i) => i !== skip).map((s) => s.angle)}`;
   expect(others(turned, now) === others(laid, held), `other rotations changed: ${others(laid, held)} -> ${others(turned, now)}`);
@@ -610,7 +612,7 @@ async function main({ cdp, evaluate, until, idle, text, count, click, expect, sh
   await release(over);
   const clash = await rotations();
   const at3 = (await state()).step - 1;
-  expect(clash[at3].locked && angleApart(clash[at3].angle, onto) < 1,`the view did not follow: ${JSON.stringify(clash[at3])}, want ${onto}`);
+  expect(angleApart(clash[at3].angle, onto) < 1, `the view did not follow: ${JSON.stringify(clash[at3])}, want ${onto}`);
   const shownAt = await evaluate("+document.querySelector('#disc .raised').parentNode.getAttribute('transform').slice(7, -1)");
   expect(angleApart(shownAt, clash[at3].angle) < 0.1,`the disc shows ${shownAt}, want ${clash[at3].angle}`);
   expect(await count('#disc .conflict') > 0 && await count('#segments li.conflict') > 1 && await disabled('exportStl'), `no conflict shown: ${await text('issues')}`);
@@ -650,7 +652,7 @@ async function main({ cdp, evaluate, until, idle, text, count, click, expect, sh
   expect(angleApart(await turnOf(0), want) < 0.01, `the disc shows ${await turnOf(0)}, want ${want}`);
   expect(await count('#disc .opening') === laid.length && await evaluate("!window.asked.includes('/api/adjust')"), 'steps were applied at once');
   await applied();
-  const stepTo = (await rotations()).findIndex((r) => r.locked);
+  const stepTo = nearest(await rotations(), want);
   expect(angleApart((await rotations())[stepTo].angle, want) < 0.01, `stepped to ${JSON.stringify(await rotations())}, want ${want}`);
   expect(await evaluate("window.asked.filter((u) => u === '/api/adjust').length") === 1, 'the steps were not applied together');
   expect(await focused() === stepTo, `the focus went to field ${await focused()}, want ${stepTo}`);
@@ -659,7 +661,7 @@ async function main({ cdp, evaluate, until, idle, text, count, click, expect, sh
   const far = (want + 180) % 360;
   await evaluate(`(() => { const i = document.activeElement; i.value = '${far}'; i.dispatchEvent(new Event('input')); })()`);
   await applied();
-  const moved = (await rotations()).findIndex((r) => r.locked);
+  const moved = nearest(await rotations(), far);
   expect(moved !== stepTo && await focused() === moved, `renumbered ${stepTo} to ${moved}, the focus is on ${await focused()}`);
   // Escape, and stepping back, apply nothing.
   await evaluate('window.asked = []');
@@ -721,9 +723,7 @@ async function main({ cdp, evaluate, until, idle, text, count, click, expect, sh
   await shoot('9-arrows');
 
   // Dragging in Move mode moves the artwork while the disc holds still.
-  await evaluate("document.querySelector('#segments input[type=checkbox]').click()");
-  await settled();
-  expect((await rotations()).some((r) => r.locked), 'could not lock a segment');
+  const stoodAt = await turns();
   await evaluate("document.querySelector('input[value=move]').click()");
   const boxes = () => evaluate(`['#drawing .outline', '#drawing .guide', '#drawing .art'].map((s) => {
     const r = document.querySelector(s).getBoundingClientRect();
@@ -745,17 +745,18 @@ async function main({ cdp, evaluate, until, idle, text, count, click, expect, sh
   await until('the move', idle);
   const after = await boxes();
   expect(Math.abs(after[2][0] - during[2][0]) <= 2 && Math.abs(after[2][1] - during[2][1]) <= 2, `artwork jumped on release: ${during[2]} -> ${after[2]}`);
-  // Moved art loses its locks, which Undo brings back.
-  expect((await rotations()).every((r) => !r.locked) && (await text('status')).includes('locks released'), `after the move: ${await text('status')}`);
+  // Moved art loses its layout, which Undo brings back.
+  expect(await count('#disc .raised') === 0, `a layout remains after the move: ${await text('status')}`);
   await click('undo');
-  expect((await rotations()).some((r) => r.locked), 'undo did not restore the lock');
+  expect(await turns() === stoodAt, 'undo did not restore the layout');
 
-  // A failed layout is shown with its conflicts. Two of these strokes are so
+  // A layout with conflicts is shown with them. Two of these strokes are so
   // close that they collide at equal rotations; there is room to spare.
   await evaluate("document.querySelector('input[value=select]').click()");
   await choose('importSvg', '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><g fill="none" stroke="black">'
     + '<path d="M40 20H60"/><path d="M40 21H60"/><path d="M40 80H60"/></g></svg>', 'lines.svg');
   await until('the second import', `${idle} && document.querySelectorAll('#segments li').length === 3`);
+  expect(await count('#segments input[type=number]:enabled') === 0, 'angles can be typed without a layout');
   const type = async (i, degrees) => {
     await evaluate(`(() => {
       const input = document.querySelectorAll('#segments input[type=number]')[${i}];
@@ -778,41 +779,37 @@ async function main({ cdp, evaluate, until, idle, text, count, click, expect, sh
     expect(!await disabled('exportStl') && await evaluate("document.getElementById('discNote').hidden"), `${what}: still blocked`);
     expect((await text('status')).includes('laid out'), `${what}: ${await text('status')}`);
   };
-  await type(0, 0);
-  await type(1, 0);
+  // Turn the third stroke out of the way and the close two to the same angle,
+  // finding each by its piece, as turning renumbers.
   await click('layout');
-  const message = await text('status');
-  expect(/locked segments \d and \d collide/.test(message) && message.includes('closest placement'), `status: ${message}`);
-  expect(await evaluate("document.getElementById('status').classList.contains('error')"), 'the failure is not shown as an error');
-  await failing('failed layout');
-  const named = message.match(/segments (\d) and (\d)/).slice(1).map((n) => n - 1).sort();
-  const pair = (await rotations()).flatMap((r, i) => (r.locked ? [i] : []));
-  expect(`${named}` === `${pair}`, `the message names ${named}, the locks are on ${pair}`);
+  for (const [piece, degrees] of [[2, 100], [0, 0], [1, 0]]) {
+    await type(await evaluate(`document.querySelector('#drawing .piece[data-piece="${piece}"] title').textContent.split(' ')[1] - 1`), degrees);
+  }
+  await failing('clashing angles');
   await evaluate("document.querySelector('#issues li.error').click()");
   expect(await count('#segments li.selected') === 2, 'clicking the issue did not select both segments');
   await shoot('10-failed');
 
-  // Saved and reopened, the failed layout is still there.
+  // Saved and reopened, the conflicts are still there.
   await evaluate(`(() => {
     const make = URL.createObjectURL.bind(URL);
     URL.createObjectURL = (blob) => { window.blob = blob; return make(blob); };
   })()`);
-  await evaluate("document.getElementById('save').click()");
-  const project = await evaluate('window.blob.text()');
+  const save = async () => {
+    await evaluate("document.getElementById('save').click()");
+    return evaluate('window.blob.text()');
+  };
+  const project = await save();
   await click('undo');
-  expect(await count('#disc .raised') === 0, 'undo did not remove the failed layout');
   await choose('openProject', project, 'lines.json');
-  await until('the reopened project', `${idle} && document.querySelectorAll('#disc .raised').length === 3`);
+  await until('the reopened project', `${idle} && document.querySelectorAll('#segments li.conflict').length === 2`);
   await failing('reopened layout');
-  // So is the reason it failed.
-  const reason = message.split(' · ')[0];
-  expect((await text('status')).startsWith(reason) && (await text('discNote')).toLowerCase().startsWith(reason), `reopened: ${await text('status')} / ${await text('discNote')}`);
-  expect(await evaluate("document.getElementById('status').classList.contains('error')"), 'the saved failure is not shown as an error');
 
   // Typing another angle repairs it by hand. Pick the middle of the widest gap
   // between the rotations at which the other two strokes would be in the way;
   // the third lies half a turn from the pair.
   const placed = await rotations();
+  const pair = await evaluate("[...document.querySelectorAll('#segments li')].flatMap((li, i) => (li.classList.contains('conflict') ? [i] : []))");
   const [stay, go] = pair;
   const third = 3 - stay - go;
   const taken = [placed[stay].angle, (placed[third].angle + 180) % 360].sort((a, b) => a - b);
@@ -828,31 +825,18 @@ async function main({ cdp, evaluate, until, idle, text, count, click, expect, sh
   await shoot('10b-repair-dragging');
   await release(clearThere);
   await repaired(`dragged to ${free}`);
-  expect((await rotations()).some((r) => r.locked && angleApart(r.angle, free) < 1), `not locked at ${free}`);
+  const dropped = await rotations();
+  expect(angleApart(dropped[nearest(dropped, free)].angle, free) < 1, `not turned to ${free}`);
   await click('undo');
   await failing('the drag undone');
   await type(go, free);
   await repaired(`turned to ${free}`);
-  expect(!(await text('status')).includes('collide'), `the old reason remains: ${await text('status')}`);
   await shoot('11-repaired');
-  // With every rotation locked, laying out again keeps the repair as it is.
-  const mended = JSON.stringify((await rotations()).map((r) => r.angle));
-  const loose = (await rotations()).findIndex((r) => !r.locked);
-  await evaluate(`document.querySelectorAll('#segments input[type=checkbox]')[${loose}].click()`);
-  await settled();
-  await click('reroll');
-  await repaired('rerolled with everything locked');
-  expect((await text('status')).includes('kept the current one'), `status: ${await text('status')}`);
-  expect(JSON.stringify((await rotations()).map((r) => r.angle)) === mended, 'locked rotations moved');
   // Turning it back shows the conflict again at once.
-  const moved2 = (await rotations()).findIndex((r) => r.locked && Math.abs(r.angle - free) < 0.1);
-  await type(moved2, placed[stay].angle);
+  await type(nearest(await rotations(), free), placed[stay].angle);
   await failing('turned back');
   await shoot('12-turned-back');
-  // So does releasing a lock and laying out again.
-  await evaluate("document.querySelector('#segments li.conflict input[type=checkbox]').click()");
-  await settled();
-  await failing('unlocked');
+  // Laying out starts afresh, whatever the angles.
   await click('layout');
   await repaired('laid out again');
 
@@ -867,10 +851,20 @@ async function main({ cdp, evaluate, until, idle, text, count, click, expect, sh
   const involved = await count('#segments li.conflict');
   expect(await count('#disc .raised') === total, 'not every segment is placed');
   expect(involved > 0 && involved < total && await count('#disc .conflict') > 0, `${involved} of ${total} segments in conflict`);
+  expect(await evaluate("document.getElementById('status').classList.contains('error')"), 'the failure is not shown as an error');
   expect(await disabled('exportStl'), 'export is not blocked');
   await evaluate("document.querySelector('#issues li.error').click()");
   await new Promise((r) => setTimeout(r, 500));
   await shoot('13-overfull');
+  // Saved and reopened, the failed layout is still there, and why it failed.
+  const reason = overfull.split(' · ')[0];
+  const oversize = await save();
+  await click('undo');
+  expect(await count('#disc .raised') === 0, 'undo did not remove the failed layout');
+  await choose('openProject', oversize, 'face.json');
+  await until('the reopened failure', `${idle} && document.querySelectorAll('#disc .raised').length === ${total}`);
+  expect((await text('status')).startsWith(reason) && (await text('discNote')).toLowerCase().startsWith(reason), `reopened: ${await text('status')} / ${await text('discNote')}`);
+  expect(await evaluate("document.getElementById('status').classList.contains('error')"), 'the saved failure is not shown as an error');
 
   // Whatever number it gets, a selected segment stays selected, in the drawing
   // and the list, and the disc view stays on the segment it shows.

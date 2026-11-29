@@ -149,21 +149,28 @@ func TestFailedLayout(t *testing.T) {
 	log.SetOutput(io.Discard)
 	defer log.SetOutput(os.Stderr)
 
+	// Two strokes that cross at any rotations: the layout fails, but is shown.
+	crossed := ok("/api/new", map[string]any{"svg": `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+		<g fill="none" stroke="black"><path d="M20 50H80"/><path d="M20 51H80"/></g></svg>`})
+	w := post("/api/layout", crossed.Project)
+	var e reply
+	decode(w.Body.Bytes(), &e)
+	if w.Code != http.StatusUnprocessableEntity || e.Failure == nil || e.Error == "" || e.View == nil {
+		t.Fatalf("layout: %d %s", w.Code, w.Body)
+	}
+	var shown state
+	decode(*e.View, &shown)
+	if !shown.Placed || shown.Laid {
+		t.Errorf("failed layout: placed %v, laid %v", shown.Placed, shown.Laid)
+	}
+
 	// Two strokes that collide at equal rotations, and room to spare.
 	s := ok("/api/new", map[string]any{"svg": `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
 		<g fill="none" stroke="black"><path d="M40 20H60"/><path d="M40 21H60"/><path d="M40 80H60"/></g></svg>`})
-	for i := range 2 {
-		angle := 0.0
-		s.Project.Segments[i].Angle, s.Project.Segments[i].Locked = &angle, true
+	for i, angle := range []float64{0, 0, 100} {
+		s.Project.Segments[i].Angle = &angle
 	}
-	w := post("/api/layout", s.Project)
-	var e reply
-	decode(w.Body.Bytes(), &e)
-	if w.Code != http.StatusUnprocessableEntity || e.Failure == nil || !strings.Contains(e.Error, "collide") || e.View == nil {
-		t.Fatalf("layout: %d %s", w.Code, w.Body)
-	}
-	var failed state
-	decode(*e.View, &failed)
+	failed := ok("/api/adjust", s.Project)
 	check := func(s state) {
 		t.Helper()
 		if !s.Placed || s.Laid || s.Holes == "" {
@@ -208,9 +215,9 @@ func TestFailedLayout(t *testing.T) {
 		}
 	}
 
-	// Turn one of the locked pair until nothing is in the way.
+	// Turn one of the clashing pair until nothing is in the way.
 	repaired := failed
-	i := slices.IndexFunc(repaired.Project.Segments, func(sg project.Segment) bool { return sg.Locked })
+	i := slices.IndexFunc(repaired.Project.Segments, func(sg project.Segment) bool { return *sg.Angle == 0 })
 	anchors := repaired.Project.Segments[i].Anchors
 	for angle := 7.0; angle < 360 && !repaired.Laid; angle += 40 {
 		i = slices.IndexFunc(repaired.Project.Segments, func(sg project.Segment) bool {

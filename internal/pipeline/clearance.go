@@ -21,5 +21,5 @@ func (s *State) Clearance(segment int) ([]bool, error) {
 	for i := range pl {
 		rot[i] = pl[i].Angle
 	}
-	return layout.Clearance(s.items(false), rot, segment, s.Project.Effective()), nil
+	return layout.Clearance(s.items(), rot, segment, s.Project.Effective()), nil
 }

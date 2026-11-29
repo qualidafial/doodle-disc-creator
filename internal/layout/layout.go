@@ -19,7 +19,9 @@ import (
 // are to run in order around the disc; see Result.Order.
 type Item struct {
 	Cutout geom.Region // paper frame
-	Angle  *float64    // fixed disc rotation, if locked
+	// held is the disc angle at which Clearance holds an item still. A search
+	// takes none.
+	held *float64
 }
 
 // Placement is the result for one item.
@@ -139,9 +141,9 @@ type labelMasks struct {
 }
 
 type itemData struct {
-	// source is the cutout in the paper frame, turned for a locked segment by
+	// source is the cutout in the paper frame, turned for a held segment by
 	// what its angle is off the grid. The rasters and number boxes are turned
-	// likewise, so that its shift stands for exactly the locked angle.
+	// likewise, so that its shift stands for exactly the held angle.
 	source    geom.Region
 	cut, web  mask
 	rim, rimG mask
@@ -152,8 +154,7 @@ type itemData struct {
 	cutN        mask
 	mark, markN mask
 	parts       [][]labelMasks
-	shift       int      // locked shift, or -1
-	lock        *float64 // locked angle, in [0, 360)
+	shift       int // held shift, or -1
 	weight      int
 	// first is the index of each part's first candidate among all candidates,
 	// and firstPart that of the first part among all parts.
@@ -296,28 +297,6 @@ func (g grid) shiftOf(angle float64) int {
 	return ((s % g.bins) + g.bins) % g.bins
 }
 
-// normalAngle returns an angle as one in [0, 360).
-func normalAngle(a float64) *float64 {
-	a = math.Mod(a, 360)
-	if a < 0 {
-		a += 360
-	}
-	// Adding to a tiny negative angle can round up to a whole turn, and -0 is 0.
-	if a >= 360 || a == 0 {
-		a = 0
-	}
-	return &a
-}
-
-// angleAt is the disc angle of item i at a shift: exactly the locked angle for a
-// locked item.
-func (s *solver) angleAt(i, shift int) float64 {
-	if a := s.items[i].lock; a != nil {
-		return *a
-	}
-	return s.g.angleOf(shift)
-}
-
 // Logf receives progress messages. It may be called from another goroutine.
 type Logf func(format string, args ...any)
 
@@ -389,12 +368,12 @@ func newSolver(items []Item, p project.Params, perCutout int) *solver {
 			n := room(i, len(items), p)
 			c := items[i].Cutout
 			d := itemData{shift: -1}
-			// trim turns paper geometry so that a whole shift gives the locked
+			// trim turns paper geometry so that a whole shift gives the held
 			// angle.
 			trim := func(r geom.Region) geom.Region { return r }
-			if a := items[i].Angle; a != nil {
-				d.shift, d.lock = s.g.shiftOf(*a), normalAngle(*a)
-				if off := math.Remainder(s.g.angleOf(d.shift)-*d.lock, 360); math.Abs(off) > 1e-9 {
+			if a := items[i].held; a != nil {
+				d.shift = s.g.shiftOf(*a)
+				if off := math.Remainder(s.g.angleOf(d.shift)-*a, 360); math.Abs(off) > 1e-9 {
 					trim = func(r geom.Region) geom.Region { return r.Rotate(off) }
 				}
 			}
@@ -501,11 +480,8 @@ func solve(items []Item, at []int, p project.Params, seed uint64, logf Logf) (*R
 	}
 	logf("placing %d segments (%d candidate number positions), up to %d restarts", len(items), positions, p.Restarts)
 	s.prepare()
-	if i, j, locked, found := s.exclusion(); found {
+	if i, j, found := s.exclusion(); found {
 		a, b := min(name(i), name(j)), max(name(i), name(j))
-		if locked {
-			return nil, fail(b, "locked segments %d and %d collide; unlock one or change its angle", a, b)
-		}
 		return nil, fail(b, "segments %d and %d cannot both fit at any angles; move or scale the drawing, or split one of them", a, b)
 	}
 	var finished, found atomic.Int64
@@ -572,12 +548,8 @@ func solve(items []Item, at []int, p project.Params, seed uint64, logf Logf) (*R
 		}
 	}
 	if solved == 0 && proof != nil {
-		locked := ""
-		if items[proof.failed].Angle != nil {
-			locked = " (it is locked; unlock it or change its angle)"
-		}
-		return nil, fail(name(proof.failed), "no arrangement of angles fits: segment %d cannot be placed with the others%s; move or scale the drawing, or split segments",
-			name(proof.failed), locked)
+		return nil, fail(name(proof.failed), "no arrangement of angles fits: segment %d cannot be placed with the others; move or scale the drawing, or split segments",
+			name(proof.failed))
 	}
 	if solved == 0 {
 		// Report the segment that blocked the most complete attempts.
@@ -597,12 +569,8 @@ func solve(items []Item, at []int, p project.Params, seed uint64, logf Logf) (*R
 				worst = i
 			}
 		}
-		locked := ""
-		if items[worst].Angle != nil {
-			locked = " (it is locked; unlock it or change its angle)"
-		}
-		return nil, fail(name(worst), "no layout found after %d attempts: segment %d would not fit%s; at most %d of %d segments were placed. Peak fill is %.0f%% at radius %.1f mm",
-			len(results), name(worst), locked, most, len(items), demand.Peak*100, demand.At)
+		return nil, fail(name(worst), "no layout found after %d attempts: segment %d would not fit; at most %d of %d segments were placed. Peak fill is %.0f%% at radius %.1f mm",
+			len(results), name(worst), most, len(items), demand.Peak*100, demand.At)
 	}
 
 	stop()
@@ -636,7 +604,7 @@ func solve(items []Item, at []int, p project.Params, seed uint64, logf Logf) (*R
 	a := finalists[pick]
 	res := &Result{Solved: solved, Clarity: clarity[pick], Placements: make([]Placement, len(items))}
 	for i := range items {
-		pl := Placement{Angle: s.angleAt(i, a.shifts[i])}
+		pl := Placement{Angle: s.g.angleOf(a.shifts[i])}
 		for k, c := range a.labels[i] {
 			pl.Labels = append(pl.Labels, s.items[i].parts[k][c].at)
 		}

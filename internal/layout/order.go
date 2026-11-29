@@ -14,21 +14,13 @@ import (
 // the longest number for every segment; any numbering then fits, and shorter
 // numbers move within their room toward their cutouts.
 
-// compareItems orders items by their shape and lock, whatever they are
-// numbered.
+// compareItems orders items by their shape, whatever they are numbered.
 func compareItems(a, b Item) int {
 	x, y := a.Cutout.Bounds(), b.Cutout.Bounds()
-	angle := func(it Item) float64 {
-		if it.Angle == nil {
-			return -1
-		}
-		return *it.Angle
-	}
 	return cmp.Or(
 		cmp.Compare(x.Min.X, y.Min.X), cmp.Compare(x.Min.Y, y.Min.Y),
 		cmp.Compare(x.Max.X, y.Max.X), cmp.Compare(x.Max.Y, y.Max.Y),
-		cmp.Compare(a.Cutout.Area(), b.Cutout.Area()),
-		cmp.Compare(angle(a), angle(b)))
+		cmp.Compare(a.Cutout.Area(), b.Cutout.Area()))
 }
 
 // number assigns numbers by rotation and moves each into place. The search must

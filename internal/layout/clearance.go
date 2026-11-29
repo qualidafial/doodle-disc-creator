@@ -19,9 +19,9 @@ import (
 func Clearance(items []Item, rot []float64, i int, p project.Params) []bool {
 	held := slices.Clone(items)
 	for j := range held {
-		held[j].Angle = &rot[j]
+		held[j].held = &rot[j]
 	}
-	held[i].Angle = nil
+	held[i].held = nil
 	s := newSolver(held, p, maxCandidates)
 	g, moved := s.g, &s.items[i]
 	free := make([]bool, g.bins)

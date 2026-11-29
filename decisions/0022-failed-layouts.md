@@ -4,6 +4,8 @@ Extended by [0023](0023-turning-by-hand.md): angles can be dragged as well as ty
 
 Superseded in part by 0030: suppressing and restoring keep the layout.
 
+Superseded in part by [0036](0036-no-rotation-locks.md): there are no locks, and **Lay out** never keeps an earlier layout.
+
 **Behaviour.** A failed **Lay out** keeps its error message and also stores a complete placement in the project, in place of any earlier layout (Undo restores it). A stored layout that fails verification is shown with its conflicts as errors, instead of being hidden with warnings. Export requires a verified layout.
 
 **Least bad**, compared in order on exact measurements:

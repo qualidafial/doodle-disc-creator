@@ -73,7 +73,6 @@ type Segment struct {
 	// Labels holds the centre of one number per disjoint cutout, in the paper
 	// frame, in the order of the cutout's polygons.
 	Labels []geom.Pt `json:"labels,omitempty"`
-	Locked bool      `json:"locked,omitempty"`
 }
 
 // Suppressed is a number whose pieces are all hidden, kept so that it can come
@@ -118,17 +117,16 @@ type Failure struct {
 var negativeZero = regexp.MustCompile(`-0([,}\]])`)
 
 // LayoutKey identifies everything a layout depends on and consists of: the
-// settings, the placing and splitting of the drawing, and the rotations, locks
-// and number positions.
+// settings, the placing and splitting of the drawing, and the rotations and
+// number positions.
 func (p *Project) LayoutKey() string {
 	type placed struct {
 		Angle  *float64  `json:"angle"`
-		Locked bool      `json:"locked"`
 		Labels []geom.Pt `json:"labels,omitempty"`
 	}
 	segments := make([]placed, len(p.Segments))
 	for i, s := range p.Segments {
-		segments[i] = placed{s.Angle, s.Locked, s.Labels}
+		segments[i] = placed{s.Angle, s.Labels}
 	}
 	data, err := json.Marshal(struct {
 		Params      Params
@@ -167,14 +165,14 @@ func Decode(data []byte, base Params) (*Project, error) {
 // Effective returns the parameters the current layout was made with.
 func (p *Project) Effective() Params { return p.Params.WithDigitHeight(p.DigitHeight) }
 
-// ClearLayout removes placements, keeping locked angles.
+// ClearLayout removes placements, and the rotations that suppressed numbers
+// would come back to.
 func (p *Project) ClearLayout() {
 	p.DigitHeight, p.Failure = 0, nil
 	for i := range p.Segments {
-		s := &p.Segments[i]
-		s.Labels = nil
-		if !s.Locked {
-			s.Angle = nil
-		}
+		p.Segments[i].Angle, p.Segments[i].Labels = nil, nil
+	}
+	for i := range p.Suppressed {
+		p.Suppressed[i].Angle = nil
 	}
 }

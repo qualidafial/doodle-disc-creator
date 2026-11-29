@@ -21,22 +21,31 @@ import (
 const threeLines = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
 <g fill="none" stroke="black"><path d="M40 20H60"/><path d="M40 21H60"/><path d="M40 80H60"/></g></svg>`
 
-// lockTogether locks the first two segments at the same rotation.
-func lockTogether(s *State, angle float64) {
-	for i := range 2 {
-		a := angle
-		s.Project.Segments[i].Angle, s.Project.Segments[i].Locked = &a, true
+// crossedLines has two strokes through the middle of the drawing, which cross
+// at any rotations once it is centred on the disc.
+const crossedLines = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+<g fill="none" stroke="black"><path d="M20 50H80"/><path d="M20 51H80"/></g></svg>`
+
+// clash turns the first two segments of threeLines to the same rotation and the
+// third well away, leaving a layout with a conflict.
+func clash(t *testing.T, s *State, angle float64) {
+	t.Helper()
+	for i, a := range []float64{angle, angle, angle + 100} {
+		s.Project.Segments[i].Angle = &a
 	}
 	s.derive()
+	s.Adjust()
+	// Adjust places numbers only beside a rotation for every segment.
+	if !s.Placed || s.Laid {
+		t.Fatalf("placed %v, laid %v: %+v", s.Placed, s.Laid, s.Issues)
+	}
 }
 
-func lockedNumbers(s *State) (out []int) {
-	for i, sg := range s.Project.Segments {
-		if sg.Locked {
-			out = append(out, i+1)
-		}
-	}
-	return out
+// turnedTo is the index of the first segment at the given rotation, or -1.
+func turnedTo(s *State, angle float64) int {
+	return slices.IndexFunc(s.Project.Segments, func(sg project.Segment) bool {
+		return sg.Angle != nil && *sg.Angle == angle
+	})
 }
 
 func layoutErrors(s *State) (out []segment.Issue) {
@@ -91,39 +100,21 @@ func kept(t *testing.T, s *State, err error) {
 }
 
 func TestFailedLayoutIsKept(t *testing.T) {
-	s, err := New(threeLines, project.Defaults())
+	p := project.Defaults()
+	// Each stroke stays whole.
+	p.MaxPieceLength = 1000
+	s, err := New(crossedLines, p)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(s.Groups) != 3 {
+	if len(s.Groups) != 2 {
 		t.Fatalf("%d segments", len(s.Groups))
 	}
-	lockTogether(s, 30)
-	anchors := [][]project.Anchor{s.Project.Segments[0].Anchors, s.Project.Segments[1].Anchors}
 	_, err = s.Layout()
 	kept(t, s, err)
-
-	// The message names the segments by the numbers they now have.
-	locked := lockedNumbers(s)
-	for _, n := range locked {
-		a := s.Project.Segments[n-1].Anchors
-		if !slices.ContainsFunc(anchors, func(b []project.Anchor) bool { return reflect.DeepEqual(a, b) }) {
-			t.Errorf("a lock moved to segment %d", n)
-		}
-	}
 	var f *layout.Failure
 	if !errors.As(err, &f) {
 		t.Fatalf("got %v", err)
-	}
-	want := fmt.Sprintf("locked segments %d and %d collide", locked[0], locked[1])
-	if !strings.Contains(err.Error(), want) || f.Segment != locked[1] {
-		t.Errorf("%q, want %q", err, want)
-	}
-	// Only the locked pair is at fault.
-	for _, i := range layoutErrors(s) {
-		if !slices.Contains(locked, i.Segment) || !slices.Contains(locked, i.Other) {
-			t.Errorf("unexpected issue: %s", i.Message)
-		}
 	}
 	if !slices.IsSortedFunc(s.Project.Segments, func(a, b project.Segment) int { return int(1000 * (*a.Angle - *b.Angle)) }) {
 		t.Error("numbers are out of order")
@@ -136,14 +127,28 @@ func TestFailedLayoutIsKept(t *testing.T) {
 	if !reflect.DeepEqual(first, s.Project.Segments) {
 		t.Errorf("same seed gave a different layout:\n%+v\n%+v", first, s.Project.Segments)
 	}
+}
 
-	// Releasing one lock and laying out again recovers.
-	s.Project.Segments[locked[0]-1].Locked = false
-	if _, err := s.Layout(); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.Plate(); err != nil {
-		t.Fatal(err)
+// Laying out starts afresh: rotations turned by hand have no part in it.
+func TestLayoutIgnoresRotations(t *testing.T) {
+	for _, inOrder := range []bool{true, false} {
+		p := project.Defaults()
+		p.NumbersInOrder = inOrder
+		s, err := New(threeLines, p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.Layout(); err != nil {
+			t.Fatal(err)
+		}
+		first := slices.Clone(s.Project.Segments)
+		clash(t, s, 30)
+		if _, err := s.Layout(); err != nil || !s.Laid {
+			t.Fatalf("in order %v: %v %+v", inOrder, err, s.Issues)
+		}
+		if !reflect.DeepEqual(first, s.Project.Segments) {
+			t.Errorf("in order %v: turning changed the layout:\n%+v\n%+v", inOrder, first, s.Project.Segments)
+		}
 	}
 }
 
@@ -156,13 +161,11 @@ func TestAdjust(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		lockTogether(s, 30)
-		_, err = s.Layout()
-		kept(t, s, err)
+		clash(t, s, 30)
 
-		// turn sets the rotation of one of the locked segments, found again by
-		// its pieces since adjusting may renumber.
-		anchors := s.Project.Segments[lockedNumbers(s)[0]-1].Anchors
+		// turn sets the rotation of one of the clashing segments, found again
+		// by its pieces since adjusting may renumber.
+		anchors := s.Project.Segments[turnedTo(s, 30)].Anchors
 		find := func() *project.Segment {
 			i := slices.IndexFunc(s.Project.Segments, func(sg project.Segment) bool {
 				return reflect.DeepEqual(sg.Anchors, anchors)
@@ -201,131 +204,6 @@ func TestAdjust(t *testing.T) {
 	}
 }
 
-// A layout repaired by hand survives another Lay out with its rotations locked,
-// however tightly it fits.
-func TestRepairSurvivesLayout(t *testing.T) {
-	for _, inOrder := range []bool{true, false} {
-		p := project.Defaults()
-		p.NumbersInOrder = inOrder
-		s, err := New(threeLines, p)
-		if err != nil {
-			t.Fatal(err)
-		}
-		lockTogether(s, 30)
-		_, err = s.Layout()
-		kept(t, s, err)
-
-		// Turn one of the pair off the other by as little as makes it valid, to
-		// an angle off the raster grid.
-		i := lockedNumbers(s)[0] - 1
-		anchors := s.Project.Segments[i].Anchors
-		find := func() *project.Segment {
-			return &s.Project.Segments[slices.IndexFunc(s.Project.Segments, func(sg project.Segment) bool {
-				return reflect.DeepEqual(sg.Anchors, anchors)
-			})]
-		}
-		// Put the third stroke out of the way: it lies half a turn from the
-		// pair, and this far round its rim number is clear of theirs.
-		for j := range s.Project.Segments {
-			if !s.Project.Segments[j].Locked {
-				a := 130.0
-				s.Project.Segments[j].Angle = &a
-			}
-		}
-		s.derive()
-		s.Adjust()
-		angle := 30.013
-		turn := func(a float64) bool {
-			find().Angle = &a
-			s.derive()
-			s.Adjust()
-			return s.Laid
-		}
-		// Coarse steps find the neighbourhood, fine ones the first valid angle.
-		for _, step := range []float64{2, 0.05} {
-			for !turn(angle) {
-				if angle += step; angle > 90 {
-					t.Fatalf("in order %v: never valid: %+v", inOrder, s.Issues)
-				}
-			}
-			if step > 1 {
-				angle -= step
-			}
-		}
-		locks := func() (out []float64) {
-			for _, sg := range s.Project.Segments {
-				if sg.Locked {
-					out = append(out, *sg.Angle)
-				}
-			}
-			slices.Sort(out)
-			return out
-		}
-		want := locks()
-
-		// With only the pair locked, the third may move but the pair may not.
-		for seed := range uint64(3) {
-			s.Project.Seed = seed + 1
-			res, err := s.Layout()
-			if err != nil || !s.Laid {
-				t.Fatalf("in order %v, turned to %g, seed %d: %v %+v", inOrder, angle, seed+1, err, s.Issues)
-			}
-			if got := locks(); !slices.Equal(got, want) {
-				t.Fatalf("in order %v: locks %v became %v (kept %v)", inOrder, want, got, res.Kept)
-			}
-		}
-
-		// With everything locked the layout stays just as it is.
-		for i := range s.Project.Segments {
-			s.Project.Segments[i].Locked = true
-		}
-		s.derive()
-		before := slices.Clone(s.Project.Segments)
-		res, err := s.Layout()
-		if err != nil || !res.Kept || !reflect.DeepEqual(before, s.Project.Segments) {
-			t.Fatalf("in order %v: all locked: %v, %+v", inOrder, err, res)
-		}
-
-		// Even without the stored numbers, the locked rotations lay out.
-		for i := range s.Project.Segments {
-			s.Project.Segments[i].Labels = nil
-		}
-		s.derive()
-		if _, err := s.Layout(); err != nil || !s.Laid {
-			t.Fatalf("in order %v: locked rotations alone: %v %+v", inOrder, err, s.Issues)
-		}
-		all := locks()
-		for _, a := range want {
-			if !slices.Contains(all, a) {
-				t.Errorf("in order %v: lock %g is gone: %v", inOrder, a, all)
-			}
-		}
-	}
-}
-
-// A search that fails leaves a valid layout with locks where it is.
-func TestFailureKeepsLockedLayout(t *testing.T) {
-	s, err := New(threeLines, project.Defaults())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.Layout(); err != nil {
-		t.Fatal(err)
-	}
-	before := slices.Clone(s.Project.Segments)
-	// Without locks the failed layout would replace it.
-	if s.holdsLocks() {
-		t.Fatal("holds locks without any")
-	}
-	s.Project.Segments[0].Locked = true
-	before[0].Locked = true
-	s.derive()
-	res, err := s.compromise(s.items(true), 0, errors.New("nothing found"))
-	if err != nil || !res.Kept || !reflect.DeepEqual(before, s.Project.Segments) || s.Project.Failure != nil {
-		t.Errorf("%v, %+v, %+v", err, res, s.Project.Failure)
-	}
-}
-
 // The reason for a failure is saved with the project, until what it concerned
 // changes.
 func TestFailureMessageIsSaved(t *testing.T) {
@@ -334,9 +212,11 @@ func TestFailureMessageIsSaved(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		lockTogether(s, 30)
-		_, err = s.Layout()
-		kept(t, s, err)
+		if _, err := s.Layout(); err != nil {
+			t.Fatal(err)
+		}
+		// Stands for the reason of a failed search.
+		err = s.failed(errors.New("nothing found"))
 		if s.Project.Failure == nil || s.Project.Failure.Message != err.Error() {
 			t.Fatalf("stored %+v, failed with %v", s.Project.Failure, err)
 		}
@@ -361,9 +241,6 @@ func TestFailureMessageIsSaved(t *testing.T) {
 			a := *s.Project.Segments[0].Angle + 1
 			s.Project.Segments[0].Angle = &a
 		},
-		"a lock": func(s *State) {
-			s.Project.Segments[lockedNumbers(s)[0]-1].Locked = false
-		},
 		"a cleared layout": func(s *State) { s.Project.ClearLayout() },
 		"a setting":        func(s *State) { s.Project.Params.MinWeb++ },
 		"the drawing":      func(s *State) { s.Project.Transform.Scale *= 0.9 },
@@ -373,8 +250,6 @@ func TestFailureMessageIsSaved(t *testing.T) {
 		},
 		"adjusting": func(s *State) { s.Adjust() },
 		"laying out": func(s *State) {
-			s.Project.Segments[lockedNumbers(s)[0]-1].Locked = false
-			s.derive()
 			if _, err := s.Layout(); err != nil {
 				t.Fatal(err)
 			}
@@ -432,7 +307,11 @@ func TestAdjustWithoutLayout(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	lockTogether(s, 10)
+	for i := range 2 {
+		angle := 10.0
+		s.Project.Segments[i].Angle = &angle
+	}
+	s.derive()
 	before := slices.Clone(s.Project.Segments)
 	s.Adjust()
 	if s.Placed || !reflect.DeepEqual(before, s.Project.Segments) {

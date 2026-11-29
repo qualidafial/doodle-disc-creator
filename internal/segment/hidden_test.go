@@ -114,7 +114,7 @@ func TestSortNumbers(t *testing.T) {
 	angle := 40.0
 	segs := []project.Segment{
 		{Anchors: []project.Anchor{pieces[0].Anchor}},
-		{Anchors: []project.Anchor{pieces[1].Anchor, pieces[2].Anchor}, Angle: &angle, Locked: true},
+		{Anchors: []project.Anchor{pieces[1].Anchor, pieces[2].Anchor}, Angle: &angle},
 	}
 	var supp []project.Suppressed
 	sortWith := func(hidden ...int) {
@@ -133,13 +133,13 @@ func TestSortNumbers(t *testing.T) {
 		t.Fatalf("all hidden: %d shown, suppressed %+v", len(segs), supp)
 	}
 	sortWith()
-	if len(supp) != 0 || len(segs) != 2 || len(segs[1].Anchors) != 2 || !segs[1].Locked || *segs[1].Angle != angle {
+	if len(supp) != 0 || len(segs) != 2 || len(segs[1].Anchors) != 2 || *segs[1].Angle != angle {
 		t.Fatalf("all shown: %+v, %d suppressed", segs, len(supp))
 	}
 
-	// Part of a number leaves as a number of its own, without the lock.
+	// Part of a number leaves as a number of its own.
 	sortWith(2)
-	if len(segs) != 2 || len(segs[1].Anchors) != 1 || len(supp) != 1 || supp[0].At != 2 || supp[0].Locked {
+	if len(segs) != 2 || len(segs[1].Anchors) != 1 || len(supp) != 1 || supp[0].At != 2 {
 		t.Fatalf("part hidden: %+v, suppressed %+v", segs, supp)
 	}
 

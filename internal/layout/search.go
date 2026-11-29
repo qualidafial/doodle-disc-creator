@@ -7,8 +7,6 @@ import (
 	"runtime"
 	"slices"
 	"sync"
-
-	"github.com/qualidafial/doodle-disc-creator/internal/geom"
 )
 
 // Search limits. The first batch of restarts is quick; each later one may try
@@ -89,7 +87,6 @@ func (s *solver) prepare() {
 		}()
 	}
 	wg.Wait()
-	s.measureLocked()
 	// Two segments also exclude each other where either would be left without a
 	// position for one of its numbers.
 	for i := range s.items {
@@ -120,64 +117,6 @@ func (s *solver) intoMarks(i, j int, tmp angles) angles {
 	return out
 }
 
-// measureLocked settles by exact distances, as Verify measures them, how locked
-// segments bear on each other. They cannot move, and the raster errs on the side
-// of caution, so it alone could rule out an arrangement that is valid.
-func (s *solver) measureLocked() {
-	for i := range s.items {
-		a := &s.items[i]
-		if a.lock == nil {
-			continue
-		}
-		turn := float64(a.shift) * s.g.binDeg()
-		cut := a.source.Rotate(turn)
-		for j := range s.items {
-			b := &s.items[j]
-			if i == j || b.lock == nil {
-				continue
-			}
-			offset := (b.shift - a.shift + s.g.bins) % s.g.bins
-			other := float64(b.shift) * s.g.binDeg()
-			if j > i && s.pair[i][j].has(offset) {
-				theirs := b.source.Rotate(other)
-				if geom.Distance(cut, theirs) >= s.p.MinWeb-tol &&
-					geom.Distance(s.rimOf(i), s.rimOf(j)) >= s.p.RimNumberGap-tol &&
-					!(a.band && meetsRim(cut, s.markOf(j), s.p)) &&
-					!(b.band && meetsRim(theirs, s.markOf(i), s.p)) {
-					s.pair[i][j].unset(offset)
-					s.pair[j][i].unset((s.g.bins - offset) % s.g.bins)
-				}
-			}
-			for k, cands := range b.parts {
-				for c := range cands {
-					near := s.nearSet(i, b.first[k]+c)
-					if !near.has(offset) {
-						continue
-					}
-					box := cands[c].box.Rotate(other)
-					need := math.Max(s.p.NumberGap, cands[c].dist+s.p.NumberMargin)
-					if geom.Distance(box, cut) >= need-tol && !(cands[c].band && meetsRim(box, s.markOf(i), s.p)) {
-						near.unset(offset)
-					}
-				}
-			}
-		}
-	}
-}
-
-// rimOf returns the rim marks reserved for locked item i, in the disc frame.
-func (s *solver) rimOf(i int) geom.Region {
-	it := &s.items[i]
-	parts := len(it.source.Polygons())
-	return rimBoxes(room(i, len(s.items), s.p), parts, s.p).Rotate(-*it.lock)
-}
-
-// markOf is rimOf for the rim band: the area its mark may cover.
-func (s *solver) markOf(i int) geom.Region {
-	it := &s.items[i]
-	return rimRoom(i, len(s.items), len(it.source.Polygons()), s.p).Rotate(-*it.lock)
-}
-
 // keepNumbered removes from open the offsets of segment j relative to i at which
 // the cutouts of i leave some cutout of j without a position for its number.
 func (s *solver) keepNumbered(open angles, i, j int) {
@@ -201,22 +140,16 @@ func (s *solver) keepNumbered(open angles, i, j int) {
 }
 
 // exclusion reports two segments that cannot both be placed, whatever the
-// others do: any two without a rotation difference that suits them, or two
-// locked at a difference that does not.
-func (s *solver) exclusion() (i, j int, locked, found bool) {
+// others do, as no rotation difference suits them.
+func (s *solver) exclusion() (i, j int, found bool) {
 	for i := range s.items {
 		for j := i + 1; j < len(s.items); j++ {
-			forbidden := s.pair[i][j]
-			a, b := s.items[i].shift, s.items[j].shift
-			switch {
-			case forbidden.count() == s.g.bins:
-				return i, j, false, true
-			case a >= 0 && b >= 0 && forbidden.has((b-a+s.g.bins)%s.g.bins):
-				return i, j, true, true
+			if s.pair[i][j].count() == s.g.bins {
+				return i, j, true
 			}
 		}
 	}
-	return 0, 0, false, false
+	return 0, 0, false
 }
 
 // collisions is the offsets of b relative to a at which they are too close.
@@ -266,9 +199,8 @@ type walker struct {
 	level      int // doublings of the search limits
 	deepest    int
 	failed     int
-	// anywhere means nothing is locked. truncated is set once the search
-	// passes over any possibility.
-	anywhere, truncated bool
+	// truncated is set once the search passes over any possibility.
+	truncated bool
 }
 
 func (s *solver) newWalker() *walker {
@@ -303,21 +235,12 @@ func (w *walker) number(st *state, c int) angles {
 
 // start resets the state before anything is placed.
 func (w *walker) start() {
-	s := w.s
 	st := &w.states[0]
 	for c := range st.number {
 		st.number[c] = ^uint64(0)
 	}
-	clear(st.rot)
-	for i := range s.items {
-		r := w.rot(st, i)
-		if sh := s.items[i].shift; sh >= 0 {
-			r.set(sh)
-		} else {
-			for k := range r {
-				r[k] = ^uint64(0)
-			}
-		}
+	for k := range st.rot {
+		st.rot[k] = ^uint64(0)
 	}
 	w.placed = w.placed[:0]
 	clear(w.done)
@@ -489,20 +412,17 @@ func (w *walker) fill(child *state, open []numberRef) bool {
 	return true
 }
 
-// next picks the segment to place: locked ones, then the one with the fewest
-// rotations left, favouring those that have ended branches before.
+// next picks the segment to place: the one with the fewest rotations left,
+// favouring those that have ended branches before.
 func (w *walker) next(depth int, unplaced []int) int {
 	s := w.s
 	best, key := -1, math.Inf(1)
 	for _, j := range unplaced {
 		var v float64
-		switch {
-		case s.items[j].shift >= 0:
-			v = -w.jitter[j]
-		case depth == 0:
+		if depth == 0 {
 			// Nothing distinguishes the segments yet but their size.
 			v = 1 / (1 + float64(s.items[j].weight)*w.jitter[j])
-		default:
+		} else {
 			v = float64(w.rot(&w.states[depth], j).count()) * w.jitter[j] / (1 + w.blame[j])
 		}
 		if v < key || v == key && s.items[j].weight > s.items[best].weight {
@@ -535,9 +455,9 @@ func (w *walker) options(depth, i int, unplaced []int) (shifts []int, blocked in
 			edges = append(edges, b)
 		}
 	}
-	if depth == 0 && w.anywhere {
-		// All constraints depend on differences between rotations, so with
-		// nothing locked any one rotation of the first segment will do.
+	if depth == 0 {
+		// All constraints depend on differences between rotations, so any one
+		// rotation of the first segment will do.
 		sh := w.rng.IntN(s.g.bins)
 		if _, j, ok := w.forward(parent, &w.trial, i, sh, unplaced); !ok {
 			return nil, j
@@ -690,7 +610,6 @@ func (w *walker) try(restart int, seed uint64, history []float64) attempt {
 	w.level = min(restart/batch, maxDoublings)
 	w.backtracks, w.deepest, w.failed = 0, 0, 0
 	w.truncated = false
-	w.anywhere = !slices.ContainsFunc(s.items, func(it itemData) bool { return it.shift >= 0 })
 	w.start()
 
 	ok := w.descend(0)
