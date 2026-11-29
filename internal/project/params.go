@@ -19,9 +19,9 @@ type Params struct {
 	Thickness    float64 `json:"thickness" group:"Disc" label:"Base thickness (cutout layer)" unit:"mm" default:"1.0" min:"0.2" max:"10"`
 	RimReserve   float64 `json:"rimReserve" group:"Disc" label:"Rim numbers and cutouts: distance inside disc edge" unit:"mm" default:"3" min:"0" max:"50"`
 	MarkerDeg    float64 `json:"markerDeg" group:"Disc" label:"Frame marker angle (CCW from 3 o'clock)" unit:"deg" default:"90" min:"-360" max:"360"`
-	// DirectionArrows adds, beside each rim number, an arrow pointing at its
-	// cutout number.
-	DirectionArrows bool `json:"directionArrows" group:"Disc" label:"Direction arrows beside rim numbers" default:"false"`
+	// DirectionArrows adds, under each rim number, an arrow pointing at its
+	// cutout number. The arrows take radius from the art area.
+	DirectionArrows bool `json:"directionArrows" group:"Disc" label:"Direction arrows under rim numbers" default:"false"`
 	// NumbersInOrder makes layout renumber the segments so that the numbers run
 	// clockwise around the disc.
 	NumbersInOrder bool `json:"numbersInOrder" group:"Disc" label:"Number segments in order around the disc" default:"true"`
@@ -158,7 +158,7 @@ func Overlay(base Params, data []byte) (Params, error) {
 type Layout struct {
 	Radius      float64 `json:"radius"`      // disc
 	DigitsOuter float64 `json:"digitsOuter"` // top of rim digits
-	BandInner   float64 `json:"bandInner"`   // bottom of rim underline
+	BandInner   float64 `json:"bandInner"`   // bottom of rim digits and any arrows
 	// ArtRadius bounds the inner art area, which import and auto-fit keep to.
 	// Nothing inside it can meet a rim mark.
 	ArtRadius float64 `json:"artRadius"`
@@ -178,8 +178,6 @@ func (p Params) WithDigitHeight(h float64) Params {
 	if h > 0 {
 		p.RimDigitHeight = math.Min(p.RimDigitHeight, h)
 		p.CutoutDigitHeight = math.Min(p.CutoutDigitHeight, h)
-		// Arrows may not outgrow the rim number band.
-		p.ArrowLength = math.Min(p.ArrowLength, p.RimDigitHeight+p.UnderlineGap+p.Stroke())
 	}
 	return p
 }
@@ -203,7 +201,10 @@ func (p Params) Derived() Layout {
 	l := Layout{Radius: p.DiscDiameter / 2}
 	// The tick runs inward from the disc edge; the digits must clear it.
 	l.DigitsOuter = l.Radius - math.Max(p.RimReserve, p.TickLength+p.TickGap)
-	l.BandInner = l.DigitsOuter - p.RimDigitHeight - p.UnderlineGap - p.Stroke()
+	l.BandInner = l.DigitsOuter - p.RimDigitHeight
+	if p.DirectionArrows {
+		l.BandInner -= p.NumberGap + p.ArrowLength
+	}
 	l.ArtRadius = l.BandInner - p.ArtMargin
 	// Cutouts may use the rim number band between the marks. The strip outside
 	// the rim reserve stays clear for the frame, and a web remains at the disc
@@ -267,7 +268,7 @@ func (p Params) Validate() error {
 	}
 	l := p.Derived()
 	if l.BandInner <= 0 {
-		bad("discDiameter", "too small for the rim reserve and rim numbers")
+		bad("discDiameter", "too small for the rim reserve, rim numbers and any arrows")
 	} else if l.ArtRadius <= 0 {
 		bad("artMargin", "leaves no art area")
 	} else if l.ArtRadius > l.BandInner-p.NumberGap+1e-9 {
@@ -275,7 +276,7 @@ func (p Params) Validate() error {
 		if p.MaxArtRadius > 0 {
 			field = "maxArtRadius"
 		}
-		bad(field, "art radius %.2f overlaps the rim numbers (limit %.2f)", l.ArtRadius, l.BandInner-p.NumberGap)
+		bad(field, "art radius %.2f overlaps the rim numbers or arrows (limit %.2f)", l.ArtRadius, l.BandInner-p.NumberGap)
 	}
 	if l.StrokeGrow <= 0 {
 		bad("printComp", "cancels the pen allowance for strokes")
@@ -299,12 +300,8 @@ func (p Params) Validate() error {
 			bad(h.field, "must exceed twice the digit stroke")
 		}
 	}
-	if p.DirectionArrows {
-		if p.ArrowLength <= 2*p.Stroke() {
-			bad("arrowLength", "must exceed twice the stroke width")
-		} else if band := l.DigitsOuter - l.BandInner; p.ArrowLength > band+1e-9 {
-			bad("arrowLength", "must fit beside the rim numbers (at most %.2f)", band)
-		}
+	if p.DirectionArrows && p.ArrowLength <= 2*p.Stroke() {
+		bad("arrowLength", "must exceed twice the stroke width")
 	}
 	if len(errs) > 0 {
 		return errs

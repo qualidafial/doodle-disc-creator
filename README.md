@@ -64,7 +64,7 @@ The server has no authentication and binds to loopback by default.
    - **Step an angle** with the arrow keys or spinner of its field in the list. The segment turns on the preview disc as in a drag, red arcs included, and the angle is applied once you pause (0.7 s), press Enter or leave the field. Esc cancels, and stepping back to the starting angle changes nothing. The field keeps the focus, following its segment if that is renumbered. A typed angle is applied by Enter or by leaving the field.
 6. **Export STL.** **Save project** keeps everything in one JSON file. Files are named after the imported drawing: `cat.svg` gives `cat-doodle-disc.stl`, `cat-doodle-disc.svg` and the project `cat.json`.
 
-**Direction arrows** (Settings → Disc) help on busy discs: beside each rim number, an arrow points toward that segment's cutout number, one arrow per number. They are raised like the numbers and take extra room around the rim, so turning them on may put an existing layout into conflict.
+<a id="direction-arrows"></a>**Direction arrows** (Settings → Disc) help on busy discs: under each rim number, an arrow points toward that segment's cutout number. They are raised like the numbers. They take no extra room around the rim, so as many numbers fit, but radius from the art: the inner art area shrinks by the arrow length plus the number gap (from 52 to 47.2 mm on the default disc). Turning them on may put an existing layout into conflict; **Auto-fit** brings the drawing back inside.
 
 Red issues block layout or export. Orange warnings mark places that will print but may break; add a cut there. "Suggest split" and "Clear splits" discard manual edits (Undo restores them).
 
@@ -99,9 +99,9 @@ If the split itself rules a layout out (a number in separate parts, an island, a
 
 ### Art in the rim band
 
-The drawing view shows two circles. The inner, dashed one bounds the **inner art area** (radius 50.7 mm on the default disc), which import and Auto-fit keep to. The outer, dotted one is the **cutout limit** (57 mm): the rim number distance inside the disc edge, or the min web if that is larger. Move or enlarge the drawing past the inner circle and **Lay out** uses the band between them.
+The drawing view shows two circles. The inner, dashed one bounds the **inner art area** (radius 52 mm on the default disc), which import and Auto-fit keep to. The outer, dotted one is the **cutout limit** (57 mm): the rim number distance inside the disc edge, or the min web if that is larger. Move or enlarge the drawing past the inner circle and **Lay out** uses the band between them.
 
-- Cutouts there, and their numbers, stay the number gap (0.8 mm) clear of every segment's rim mark: number, underline, tick and arrows. This rules out the rotations that would bring another segment's mark onto them, so layouts get harder the more of the band is used.
+- Cutouts there, and their numbers, stay the number gap (0.8 mm) clear of every segment's rim mark: number, tick and arrows. This rules out the rotations that would bring another segment's mark onto them, so layouts get harder the more of the band is used.
 - A segment's own rim mark turns with it. A cutout that runs into it, near the frame marker on the paper, fits at no angle: **Issues** names the segment and the drawing marks the spot. Add a cut there, or move or scale the drawing. With numbers in order around the disc, 10 or more segments each need room for a two-digit mark.
 - The strip outside the cutout limit stays clear for the frame. Beyond it a segment is reported and cannot be laid out.
 - A cutout number may enter the band only if its cutout does.
@@ -132,7 +132,7 @@ Defaults assume FDM, 0.4 mm nozzle, 0.2 mm layers, PLA or PETG.
 | Height | Content |
 |---|---|
 | 0 – 1.0 mm | Solid disc with cutouts |
-| 1.0 – 1.2 mm | Raised numbers, underlines and rim ticks |
+| 1.0 – 1.2 mm | Raised numbers, cutout number underlines and rim ticks |
 
 Print flat, as exported. For two colours without an automatic changer, pause for a filament change at **Z = 1.0 mm** (the base thickness).
 
@@ -157,7 +157,7 @@ Changing size-related parameters can push the drawing into the rim band or past 
 | Disc diameter / base thickness | 120 / 1.0 mm | Radial layout follows the diameter |
 | Rim numbers and cutouts: distance inside disc edge | 3 mm | Increase if the frame overlaps the numbers or [cutouts](#art-in-the-rim-band). The tick always ends at the edge |
 | Frame marker angle | 90° (12 o'clock) | Counter-clockwise from 3 o'clock; numbers rotate to match |
-| Direction arrows beside rim numbers | off | Arrows sit within the rim number band |
+| Direction arrows under rim numbers | off | Shrink the inner art area; see [Direction arrows](#direction-arrows) |
 | Number segments in order around the disc | on | With 10 or more segments, every number gets the room of a two-digit one |
 
 ### Printer
@@ -184,7 +184,7 @@ Changing size-related parameters can push the drawing into the rim band or past 
 | Auto-shrink floor | 3.5 mm | See below |
 | Digit height / stroke | 4 mm / 2 nozzle widths | Stroke is always a whole number of nozzle widths |
 | Raised height | 0.2 mm | |
-| Direction arrow length | 4 mm | Must fit beside the rim numbers |
+| Direction arrow length | 4 mm | Longer arrows leave less room for art |
 | Extra distance to other cutouts | 1.5 mm | Number ambiguity margin |
 
 If the segments do not fit with full-size numbers, **Lay out** shrinks the digits only as far as needed, down to the auto-shrink floor, and reports it. Set the floor to 4 mm to forbid going below the smallest printable height.
@@ -220,7 +220,7 @@ Millimetres, origin at the disc centre, y up. The *paper frame* is what the pers
 - Rim numbers keep their own minimum gap.
 - Cutouts and cutout numbers keep the number gap from every rim mark and stay inside the cutout limit.
 - The disc stays in one piece.
-- Every number is underlined, so 6/9 and upside-down 0, 1 and 8 cannot be confused.
+- Every cutout number is underlined, so 6/9 and upside-down 0, 1 and 8 cannot be confused. Rim numbers are not: they stand with their bottoms toward the centre.
 
 ### Why drawings move off centre
 

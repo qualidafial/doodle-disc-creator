@@ -1,6 +1,7 @@
-// Package font renders segment numbers as rounded single-stroke digits with an
-// underline. The underline marks the bottom, since several numbers read the
-// same (0, 1, 8) or as another number (6, 9) upside down.
+// Package font renders segment numbers as rounded single-stroke digits.
+// Numbers beside cutouts are underlined to mark the bottom, since several read
+// the same (0, 1, 8) or as another number (6, 9) upside down. Rim numbers are
+// not: the disc edge shows which way up they are.
 //
 // Every line has the same width, a whole number of nozzle widths, with round
 // ends and rounded junctions so that it prints cleanly as raised relief.
@@ -18,16 +19,25 @@ import (
 // Style is the shared lettering geometry.
 type Style struct {
 	Height, Stroke, Spacing, Aspect, UnderlineGap float64
+	// Plain leaves out the underline.
+	Plain bool
 	// Fillet rounds the inside corners where strokes meet.
 	Fillet float64
 }
 
-// StyleFor builds a style for digits of the given height.
+// StyleFor builds an underlined style for digits of the given height.
 func StyleFor(p project.Params, height float64) Style {
 	return Style{
 		Height: height, Stroke: p.Stroke(), Spacing: p.DigitSpacing,
 		Aspect: p.DigitAspect, UnderlineGap: p.UnderlineGap, Fillet: p.Nozzle / 2,
 	}
+}
+
+// RimStyle is the style of the rim numbers.
+func RimStyle(p project.Params) Style {
+	s := StyleFor(p, p.RimDigitHeight)
+	s.Plain = true
+	return s
 }
 
 // Design cell of the glyph centrelines, y down.
@@ -59,7 +69,11 @@ func (s Style) cell() (w, h float64) {
 func (s Style) Size(n int) (w, h float64) {
 	k := float64(len(strconv.Itoa(n)))
 	cw, _ := s.cell()
-	return k*(cw+s.Stroke) + (k-1)*s.Spacing, s.Height + s.UnderlineGap + s.Stroke
+	h = s.Height
+	if !s.Plain {
+		h += s.UnderlineGap + s.Stroke
+	}
+	return k*(cw+s.Stroke) + (k-1)*s.Spacing, h
 }
 
 // Render returns the area of non-negative number n, centred on the origin.
@@ -67,7 +81,7 @@ func (s Style) Render(n int) geom.Region {
 	w, h := s.Size(n)
 	cw, ch := s.cell()
 	r := s.Stroke / 2
-	base := -h/2 + s.Stroke + s.UnderlineGap + r
+	base := h/2 - s.Height + r
 	var parts []geom.Region
 	x := -w/2 + r
 	for _, c := range strconv.Itoa(n) {
@@ -82,8 +96,10 @@ func (s Style) Render(n int) geom.Region {
 		}
 		x += cw + s.Stroke + s.Spacing
 	}
-	y := -h/2 + r
-	parts = append(parts, geom.Stroke(geom.Path{{X: -w/2 + r, Y: y}, {X: w/2 - r, Y: y}}, false, r))
+	if !s.Plain {
+		y := -h/2 + r
+		parts = append(parts, geom.Stroke(geom.Path{{X: -w/2 + r, Y: y}, {X: w/2 - r, Y: y}}, false, r))
+	}
 	return geom.Offset(geom.Offset(geom.Union(parts...), s.Fillet), -s.Fillet)
 }
 

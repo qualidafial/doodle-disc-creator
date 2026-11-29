@@ -1,6 +1,7 @@
 package font
 
 import (
+	"math"
 	"os"
 	"strconv"
 	"testing"
@@ -27,6 +28,19 @@ func TestDigitOpenings(t *testing.T) {
 		if b.Size().X > w+0.02 || b.Size().Y > h+0.02 {
 			t.Errorf("%d is %v, exceeds %v × %v", digit, b.Size(), w, h)
 		}
+	}
+}
+
+// Rim numbers are the digits alone.
+func TestRimNumbersPlain(t *testing.T) {
+	p := project.Defaults()
+	s := RimStyle(p)
+	r := s.Render(7)
+	if got := len(r.Polygons()); got != 1 {
+		t.Errorf("%d parts, want the digit alone", got)
+	}
+	if _, h := s.Size(7); h != p.RimDigitHeight || math.Abs(r.Bounds().Size().Y-h) > 0.02 {
+		t.Errorf("height %v, drawn %v, want %v", h, r.Bounds().Size().Y, p.RimDigitHeight)
 	}
 }
 

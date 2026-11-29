@@ -53,7 +53,7 @@ func TestRimBandArt(t *testing.T) {
 	}
 
 	s, _ = New(sideLines, p)
-	resize(s, 1.1, 0)
+	resize(s, 1.07, 0)
 	if r := reach(s); r <= l.BandInner || r > l.CutRadius {
 		t.Fatalf("the enlarged art reaches %.1f", r)
 	}
@@ -75,7 +75,7 @@ func TestRimBandArt(t *testing.T) {
 	}
 
 	// Past the rim reserve it is refused.
-	resize(s, 1.1, 0)
+	resize(s, 1.2, 0)
 	if _, err := s.Layout(); err == nil || !strings.Contains(err.Error(), "that cutouts may reach") {
 		t.Errorf("got %v", err)
 	}

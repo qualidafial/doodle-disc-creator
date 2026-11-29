@@ -11,7 +11,7 @@ import (
 	"github.com/qualidafial/doodle-disc-creator/internal/segment"
 )
 
-// The default disc's rim marks begin at radius 51.7 and cutouts may reach 57.
+// The default disc's rim marks begin at radius 53 and cutouts may reach 57.
 // rimmed has two cutouts in that band, away from the marker, and some inside.
 func rimmed() []Item {
 	items := []Item{{Cutout: arc(54, 170, 40)}, {Cutout: arc(54.5, 300, 25)}}

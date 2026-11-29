@@ -297,7 +297,7 @@ func TestParamValidation(t *testing.T) {
 		t.Fatal(err)
 	}
 	l := project.Defaults().Derived()
-	if math.Abs(l.BandInner-51.7) > 1e-9 || math.Abs(l.ArtRadius-50.7) > 1e-9 {
+	if math.Abs(l.BandInner-53) > 1e-9 || math.Abs(l.ArtRadius-52) > 1e-9 {
 		t.Errorf("derived layout %+v", l)
 	}
 	p := project.Defaults()

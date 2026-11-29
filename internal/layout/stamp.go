@@ -46,14 +46,14 @@ func tick(p project.Params) geom.Region {
 // paper frame.
 func rimBoxes(n, count int, p project.Params) geom.Region {
 	d := p.Derived()
-	s := font.StyleFor(p, p.RimDigitHeight)
+	s := font.RimStyle(p)
 	_, h := s.Size(n)
-	box := s.Box(n).Translate(geom.Pt{Y: d.BandInner + h/2})
+	box := s.Box(n).Translate(geom.Pt{Y: d.DigitsOuter - h/2})
 	mark := geom.Box(
 		geom.Pt{X: -p.Stroke() / 2, Y: d.Radius - p.TickLength},
 		geom.Pt{X: p.Stroke() / 2, Y: d.Radius})
 	out := append(box, mark).Rotate(textRotation(p))
-	for _, c := range arrowCentres(n, count, p) {
+	for _, c := range arrowCentres(count, p) {
 		out = append(out, geom.Circle(c, p.ArrowLength/2, 48))
 	}
 	return out
@@ -64,10 +64,10 @@ func rimBoxes(n, count int, p project.Params) geom.Region {
 // frame.
 func RimMarks(n int, labels []geom.Pt, p project.Params) geom.Region {
 	d := p.Derived()
-	s := font.StyleFor(p, p.RimDigitHeight)
+	s := font.RimStyle(p)
 	_, h := s.Size(n)
-	text := s.Render(n).Translate(geom.Pt{Y: d.BandInner + h/2})
-	return geom.Union(geom.Union(text, tick(p)).Rotate(textRotation(p)), arrows(n, labels, p))
+	text := s.Render(n).Translate(geom.Pt{Y: d.DigitsOuter - h/2})
+	return geom.Union(geom.Union(text, tick(p)).Rotate(textRotation(p)), arrows(labels, p))
 }
 
 func numberStyle(p project.Params) font.Style { return font.StyleFor(p, p.CutoutDigitHeight) }

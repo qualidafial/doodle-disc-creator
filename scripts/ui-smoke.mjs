@@ -267,7 +267,8 @@ async function main({ cdp, evaluate, until, idle, text, count, click, expect, sh
   await cdp.send('Input.dispatchKeyEvent', { type: 'char', text: '7' });
   await evaluate(`${angle}.blur()`);
   await settled();
-  expect(await evaluate(`${angle}.value`) === '7', 'typing did not replace the angle');
+  // The segment may be renumbered to another row.
+  expect(await evaluate(`[...document.querySelectorAll('#segments li input[type=number]')].some((i) => i.value === '7')`), 'typing did not replace the angle');
   await click('undo');
 
   // In the user's own order, rows drag to reorder them, but not by their

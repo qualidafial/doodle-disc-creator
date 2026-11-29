@@ -11,7 +11,7 @@ import (
 
 // Cutouts and their numbers may reach past the inner art area into the band of
 // the rim numbers. There they must keep the number gap from the rim mark of
-// every segment: its number, underline, tick and arrows. Turning a segment
+// every segment: its number, tick and arrows. Turning a segment
 // turns its cutouts and its rim mark together, so against its own mark a cutout
 // either always fits or never does, while another segment's mark excludes some
 // rotations of one relative to the other.

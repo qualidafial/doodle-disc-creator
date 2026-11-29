@@ -5,7 +5,6 @@ import (
 	"math"
 	"slices"
 
-	"github.com/qualidafial/doodle-disc-creator/internal/font"
 	"github.com/qualidafial/doodle-disc-creator/internal/geom"
 	"github.com/qualidafial/doodle-disc-creator/internal/project"
 )
@@ -15,27 +14,19 @@ const (
 	arrowHeadDeg = 35   // angle between a head stroke and the shaft
 )
 
-// arrowCentres returns where the direction arrows of rim number n sit, in the
-// paper frame: one per cutout number, beside the rim number, alternating right
-// and left of it along the rim. Each arrow stays within a circle of diameter
-// ArrowLength about its centre. The result is ordered left to right.
-func arrowCentres(n, count int, p project.Params) []geom.Pt {
+// arrowCentres returns where the direction arrows of a rim number sit, in the
+// paper frame: one per cutout number, in a row under the rim number, so that
+// they take radius from the art rather than room around the rim. Each arrow
+// stays within a circle of diameter ArrowLength about its centre. The result is
+// ordered left to right.
+func arrowCentres(count int, p project.Params) []geom.Pt {
 	if !p.DirectionArrows {
 		return nil
 	}
-	w, h := font.StyleFor(p, p.RimDigitHeight).Size(n)
-	radius := p.Derived().BandInner + h/2
-	var offsets []float64
-	for i := range count {
-		d := w/2 + p.NumberGap + p.ArrowLength/2 + float64(i/2)*(p.ArrowLength+p.NumberGap)
-		if i%2 == 1 {
-			d = -d
-		}
-		offsets = append(offsets, d)
-	}
-	slices.Sort(offsets)
-	out := make([]geom.Pt, len(offsets))
-	for i, d := range offsets {
+	radius := p.Derived().BandInner + p.ArrowLength/2
+	out := make([]geom.Pt, count)
+	for i := range out {
+		d := (float64(i) - float64(count-1)/2) * (p.ArrowLength + p.NumberGap)
 		at := geom.Pt{Y: radius}.Rotate(-d / radius * 180 / math.Pi)
 		out[i] = at.Rotate(textRotation(p))
 	}
@@ -56,11 +47,11 @@ func arrow(c, u geom.Pt, p project.Params) geom.Region {
 	return geom.Offset(geom.Offset(geom.Union(parts...), p.Nozzle/2), -p.Nozzle/2)
 }
 
-// arrows draws the direction arrows of rim number n toward the cutout numbers at
+// arrows draws the direction arrows of a rim number toward the cutout numbers at
 // labels, in the paper frame. Cutout numbers and arrows rotate together, so the
 // directions hold in the disc frame.
-func arrows(n int, labels []geom.Pt, p project.Params) geom.Region {
-	centres := arrowCentres(n, len(labels), p)
+func arrows(labels []geom.Pt, p project.Params) geom.Region {
+	centres := arrowCentres(len(labels), p)
 	if centres == nil {
 		return nil
 	}
