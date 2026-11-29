@@ -45,10 +45,9 @@ svg * { vector-effect: non-scaling-stroke; }
 .piece.suppressed.source { opacity: .35; }
 .centre {fill: none; stroke: #222; stroke-width: 1; pointer-events: none; }
 .source.area { stroke: none; }
-/* True width in millimetres, with flat ends so that pieces meet at the cuts. */
-.source.line { fill: none; vector-effect: none; stroke-linecap: butt; stroke-linejoin: round; }
-.source.dot { stroke-linecap: round; }
-.hairline { fill: none; stroke-width: 1; pointer-events: none; }
+/* A thin line at any zoom, with flat ends so that pieces meet at the cuts. */
+.source.line { fill: none; stroke-width: 2; stroke-linecap: butt; stroke-linejoin: round; }
+.source.dot { stroke-width: 4; stroke-linecap: round; }
 .cutmark {fill: #fff; stroke: #000; stroke-width: 1.5; cursor: grab; }
 .fillcut { stroke: #000; stroke-width: 2.5; stroke-dasharray: 5 3; pointer-events: none; }
 .fillcut-target { stroke: transparent; stroke-width: 12; cursor: pointer; }

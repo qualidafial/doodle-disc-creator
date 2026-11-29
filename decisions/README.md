@@ -2,7 +2,7 @@
 
 - 0001 — Go single binary with an embedded vanilla-JS browser UI; stateless API, the browser holds the project
 - 0002 — Target FDM printing (0.4 mm nozzle, PLA/PETG), exporting binary STL
-- 0003 — SVG strokes become slots and fills become openings, each grown by the pen allowance (Superseded in part by 0020)
+- 0003 — SVG strokes become slots and fills become openings, each grown by the pen allowance (Superseded in part by 0020 and 0042)
 - 0004 — [Closed loops are split across numbers; the split is suggested automatically and edited in the browser](0004-splitting.md) (Superseded in part by 0011)
 - 0005 — Every dimension, printer setting and user-facing tuning value is a parameter
 - 0006 — [Layout uses a conservative polar bitmap with randomized restarts and eviction](0006-layout-search.md) (Superseded in part by 0015)
@@ -41,3 +41,4 @@
 - 0039 — Stepping the disc view selects the number it comes to, replacing the selection, as picking a number turns the view to it: the highlight shows which part of the art a cutout stands for
 - 0040 — Moving or removing a cut keeps the layout, as suppressing does: numbers keep their rotations, and any left without one takes a free one. Pieces merged by a removal go to the first listed of their numbers, and nothing else is regrouped (Supersedes parts of 0022, 0029 and 0038)
 - 0041 — Merging and separating numbers keep the layout, Separate acting as a cut does: each number split off is listed after its parent at its rotation. A merge keeps the rotation of the first of its numbers (Supersedes parts of 0022 and 0029)
+- 0042 — SVG stroke widths are ignored: every stroke is a thin line drawn with one pencil stroke, so its slot is the pen allowance alone, and the stroke of a filled area adds nothing to its opening. A zero width still means no stroke (Supersedes part of 0003)

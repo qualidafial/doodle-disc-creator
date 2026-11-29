@@ -32,7 +32,7 @@ func TestCutDividesNumbers(t *testing.T) {
 		{"a loop twice", loop, [][]project.StrokeCut{{cut(0, 0.5)}, {cut(2, 0.5)}}, []string{"0 2 3", "0 1 2"}},
 		{"an end on a side", `<path d="M0 0H20"/><path d="M5 0V10"/>`,
 			[][]project.StrokeCut{{cut(0, 0.5)}}, []string{"0 1", "0"}},
-		{"a path whose ends nearly meet", `<path d="M0 0H10V10H0V0.5"/>`,
+		{"a path whose ends nearly meet", `<path d="M0 0H10V10H0V0.3"/>`,
 			[][]project.StrokeCut{{cut(0, 0.5)}}, []string{"0 0"}},
 	} {
 		t.Run(test.name, func(t *testing.T) {

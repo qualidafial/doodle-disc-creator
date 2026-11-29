@@ -10,7 +10,7 @@ import (
 )
 
 // minTouch is how close, in millimetres, the end of a stroke must come to
-// another to join it, however thin they are.
+// another to join it.
 const minTouch = 0.1
 
 // Cut adds cuts to the project's split and divides the numbers they sever:
@@ -152,18 +152,17 @@ func joins(els []Element, pieces []Piece, cuts []project.StrokeCut) [][2]int {
 				if o.Kind != svgimport.Stroke {
 					continue
 				}
-				reach := math.Max(minTouch, (e.Width+o.Width)/2)
 				var t, d float64
 				if j == i {
 					// A stroke meets itself only where its two ends do.
-					if e.Length() <= 2*reach {
+					if e.Length() <= 2*minTouch {
 						continue
 					}
 					t, d = 1-end, q.Dist(e.At(1-end))
 				} else {
 					t, d = o.nearest(q)
 				}
-				if d > reach || cutAt(j, t) {
+				if d > minTouch || cutAt(j, t) {
 					continue
 				}
 				if m := find(pieces, project.Anchor{Element: j, T: t}, project.Transform{}); k >= 0 && m >= 0 {

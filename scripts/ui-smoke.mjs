@@ -43,11 +43,9 @@ async function main({ cdp, evaluate, until, idle, text, count, click, expect, sh
   })()`);
   expect(stepSelects, 'stepping did not select the number');
   await shoot('3-step');
-  // The source art shows inside the cutouts filled so far, at its own width.
+  // The source art shows inside the cutouts filled so far.
   const sources = await count('#disc .source');
   expect(sources > 0 && sources < pieces, `step 2 shows ${sources} of ${pieces} source shapes`);
-  const drawnWidths = await evaluate("[...document.querySelectorAll('#disc .source.line')].map((p) => parseFloat(getComputedStyle(p).strokeWidth) / +p.getAttribute('stroke-width'))");
-  expect(drawnWidths.every((r) => Math.abs(r - 1) < 1e-3), `disc view source widths: ${drawnWidths}`);
   await evaluate("document.getElementById('showSource').click()");
   expect(await count('#disc .source') === 0, 'source art was not hidden');
   await evaluate("document.getElementById('showSource').click()");
@@ -61,8 +59,8 @@ async function main({ cdp, evaluate, until, idle, text, count, click, expect, sh
   await evaluate("document.querySelector('input[value=cut]').click()");
   // Cut mode shows the artwork as imported, not the enlarged cutouts.
   expect(await count('#drawing .piece.source') === pieces, 'cut mode does not show the source shapes');
-  const widths = await evaluate("[...document.querySelectorAll('#drawing .piece.line')].map((p) => parseFloat(getComputedStyle(p).strokeWidth) / +p.getAttribute('stroke-width'))");
-  expect(widths.length > 0 && widths.every((r) => Math.abs(r - 1) < 1e-3), `source strokes are not at their own width: ${widths}`);
+  const widths = await evaluate("[...document.querySelectorAll('#drawing .piece.line:not(.dot)')].map((p) => getComputedStyle(p).strokeWidth)");
+  expect(widths.length > 0 && widths.every((w) => w === '2px'), `source strokes are not thin lines: ${widths}`);
   await shoot('5a-cut-mode');
   const at = await evaluate(`(() => {
     const path = document.querySelector('#drawing .piece.line');

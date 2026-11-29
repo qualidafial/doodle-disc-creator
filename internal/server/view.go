@@ -35,7 +35,7 @@ func pathData(r geom.Region) string {
 type elementView struct {
 	Kind   svgimport.Kind `json:"kind"`
 	Closed bool           `json:"closed"`
-	// Path is the stroke centreline, or nil for a fill.
+	// Path is the stroke line, or nil for a fill.
 	Path  geom.Path   `json:"path,omitempty"`
 	Rings geom.Region `json:"rings,omitempty"`
 }
@@ -51,11 +51,10 @@ type pieceView struct {
 	Path   geom.Path      `json:"path,omitempty"`
 	Closed bool           `json:"closed"`
 	Cutout string         `json:"cutout"`
-	// Line and Width, or Area, are the piece as drawn in the source art, without
+	// Line, or Area, is the piece as drawn in the source art, without
 	// overlap or cutout allowance.
-	Line  geom.Path `json:"line,omitempty"`
-	Width float64   `json:"width,omitempty"`
-	Area  string    `json:"area,omitempty"`
+	Line geom.Path `json:"line,omitempty"`
+	Area string    `json:"area,omitempty"`
 }
 
 type segmentView struct {
@@ -142,7 +141,7 @@ func buildView(s *pipeline.State, result any) view {
 			Element: pc.Element, Segment: of, Kind: pc.Kind, Anchor: pc.Anchor,
 			Hide: pc.HiddenPart(s.Project.Transform),
 			Path: pc.Path, Closed: pc.Closed, Cutout: pathData(pc.Cutout),
-			Line: line, Width: pc.Width, Area: pathData(area),
+			Line: line, Area: pathData(area),
 		}
 	}
 	if turned != nil {

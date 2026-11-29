@@ -27,9 +27,8 @@ const (
 // Element is one independently splittable part of a drawing.
 type Element struct {
 	Kind   Kind
-	Path   geom.Path   // stroke centreline; a closed path does not repeat its first point
+	Path   geom.Path   // stroke line; a closed path does not repeat its first point
 	Closed bool        // stroke only
-	Width  float64     // stroke width
 	Region geom.Region // fill: one connected polygon
 }
 
@@ -295,37 +294,32 @@ func (p *parser) build() []Element {
 			}
 			lines[i] = line
 		}
-		width := s.style.width * s.scale
-		stroked := visible(s.style.stroke, s.style.strokeOpacity) && width > 0
+		// A zero width turns a stroke off; any other width is ignored.
+		stroked := visible(s.style.stroke, s.style.strokeOpacity) && s.style.width > 0
 		var fill geom.Region
+		rule := geom.NonZero
+		if s.style.evenOdd {
+			rule = geom.EvenOdd
+		}
 		if visible(s.style.fill, s.style.fillOpacity) {
-			rule := geom.NonZero
-			if s.style.evenOdd {
-				rule = geom.EvenOdd
-			}
 			fill = geom.Normalize(lines, rule)
 		}
-		if fill.Area() > tol*tol {
-			if stroked {
-				all := []geom.Region{fill}
-				for i, line := range lines {
-					all = append(all, geom.Stroke(line, closed[i], width/2))
-				}
-				fill = geom.Union(all...)
-			}
+		filled := fill.Area() > tol*tol
+		if filled {
 			for _, poly := range fill.Polygons() {
 				out = append(out, Element{Kind: Fill, Region: poly.Region()})
 			}
-			continue
 		}
 		if !stroked {
 			continue
 		}
 		for i, line := range lines {
-			if len(line) == 0 {
+			// The outline of a filled area is part of its opening; a line that
+			// encloses nothing is still drawn.
+			if len(line) == 0 || filled && geom.Normalize([]geom.Path{line}, rule).Area() > tol*tol {
 				continue
 			}
-			out = append(out, Element{Kind: Stroke, Path: line, Closed: closed[i] && len(line) > 2, Width: width})
+			out = append(out, Element{Kind: Stroke, Path: line, Closed: closed[i] && len(line) > 2})
 		}
 	}
 	return out

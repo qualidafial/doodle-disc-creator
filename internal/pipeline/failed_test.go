@@ -340,10 +340,10 @@ func TestUnverifiedLayoutIsKept(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Size the ring, centred, so that the web across its 16° gap is 0.8 mm. The
-	// slot is the stroke, 1 unit wide, grown on both sides.
+	// slot is the stroke grown on both sides; a unit is a CSS pixel.
 	grow := s.Project.Params.Derived().StrokeGrow
-	unit := s.Drawing.Elements[0].Width
-	scale := (2*grow + 0.8) / (unit * (60*math.Sin(8*math.Pi/180) - 1))
+	const unit = 25.4 / 96
+	scale := (2*grow + 0.8) / (unit * 60 * math.Sin(8*math.Pi/180))
 	s.Project.Transform = project.Transform{Scale: scale, DX: -50 * unit * scale, DY: 50 * unit * scale}
 	s.Project.StrokeCuts, s.Project.Segments = nil, nil
 	s.derive()

@@ -148,7 +148,7 @@ func along(path geom.Path, r geom.Region) (lo, hi float64) {
 // which to cut it.
 func (w walker) problem(a, b float64) (lo, hi float64, bad bool) {
 	path := w.e.Sub(a/w.l, b/w.l)
-	cutout := geom.Stroke(path, false, w.e.Width/2+w.p.Derived().StrokeGrow)
+	cutout := geom.Stroke(path, false, w.p.Derived().StrokeGrow)
 	// Doubling back leaves a tongue; cut in the stretch that wraps it.
 	if tongues := Tongues(cutout, w.p); len(tongues) > 0 {
 		lo, hi = along(path, tongues[0])
@@ -212,7 +212,7 @@ func splitStroke(e *Element, p project.Params) []float64 {
 	cuts := w.corners()
 	if e.Closed {
 		// A loop encloses an island unless the pen swallows its interior.
-		if len(cuts) == 0 && geom.Stroke(e.Path, true, e.Width/2+p.Derived().StrokeGrow).HoleCount() == 0 {
+		if len(cuts) == 0 && geom.Stroke(e.Path, true, p.Derived().StrokeGrow).HoleCount() == 0 {
 			return nil
 		}
 		switch len(cuts) {

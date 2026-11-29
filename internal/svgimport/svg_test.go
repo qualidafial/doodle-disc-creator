@@ -32,7 +32,18 @@ func TestUnitsTransformsAndYUp(t *testing.T) {
 	near(t, "y0", e.Path[0].Y, -20, 1e-9)
 	near(t, "x1", e.Path[1].X, 20, 1e-9)
 	near(t, "y1", e.Path[1].Y, -26, 1e-9)
-	near(t, "width", e.Width, 1, 1e-9)
+}
+
+func TestStrokeWidthIgnored(t *testing.T) {
+	// A filled outline is only its opening, however wide the stroke; a line in
+	// the same path that encloses nothing is still drawn.
+	d := parse(t, `<path fill="black" stroke="black" stroke-width="8" d="M0 0H10V10H0ZM20 0H30"/>`+
+		`<line x2="5" stroke="black" stroke-width="0"/>`)
+	if len(d.Elements) != 2 || d.Elements[0].Kind != Fill || d.Elements[1].Kind != Stroke {
+		t.Fatalf("elements %+v", d.Elements)
+	}
+	near(t, "area", d.Elements[0].Region.Area(), 100, 1e-6)
+	near(t, "line end", d.Elements[1].Path[1].X, 30, 1e-9)
 }
 
 func TestPathSyntax(t *testing.T) {

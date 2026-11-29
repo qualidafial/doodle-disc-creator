@@ -149,20 +149,19 @@ func New(svg string, params project.Params) (*State, error) {
 
 // fit centres the drawing and scales it to fill the art area.
 func fit(d *svgimport.Drawing, p project.Params) project.Transform {
-	// Each point has a half width that scales with the drawing, and a cutout
-	// growth that does not.
+	// Each point has a cutout growth, which does not scale with the drawing.
 	var pts []geom.Pt
-	var half, grow []float64
+	var grow []float64
 	box := geom.EmptyRect()
 	l := p.Derived()
 	for _, e := range d.Elements {
-		rings, w, g := e.Region, 0.0, l.FillGrow
+		rings, g := e.Region, l.FillGrow
 		if e.Kind == svgimport.Stroke {
-			rings, w, g = geom.Region{e.Path}, e.Width/2, l.StrokeGrow
+			rings, g = geom.Region{e.Path}, l.StrokeGrow
 		}
 		for _, ring := range rings {
 			for _, q := range ring {
-				pts, half, grow = append(pts, q), append(half, w), append(grow, g)
+				pts, grow = append(pts, q), append(grow, g)
 				box = box.Add(q)
 			}
 		}
@@ -170,7 +169,7 @@ func fit(d *svgimport.Drawing, p project.Params) project.Transform {
 	c := box.Center()
 	scale := math.Inf(1)
 	for i, q := range pts {
-		if r := q.Dist(c) + half[i]; r > 0 {
+		if r := q.Dist(c); r > 0 {
 			scale = math.Min(scale, (l.ArtRadius-grow[i]-0.1)/r)
 		}
 	}
@@ -469,7 +468,7 @@ func (s *State) visible() *svgimport.Drawing {
 		line, area := pc.Source(s.Elements)
 		out.Elements = append(out.Elements, svgimport.Element{
 			Kind: pc.Kind, Path: line.Map(t.Invert), Closed: pc.Closed,
-			Width: pc.Width / t.Scale, Region: area.Map(t.Invert),
+			Region: area.Map(t.Invert),
 		})
 	}
 	return out

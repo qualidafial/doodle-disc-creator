@@ -290,11 +290,7 @@ function sourceShape(pc, parent, paint) {
   // A dot has no length, and only shows with round ends.
   const dot = pc.line.every((p) => p.x === pc.line[0].x && p.y === pc.line[0].y);
   const d = polyline(dot ? [pc.line[0], pc.line[0]] : pc.line, pc.closed);
-  // Keeps strokes thinner than a pixel visible.
-  el('path', { d, stroke: paint, class: 'hairline' }, parent);
-  return el('path', {
-    d, stroke: paint, 'stroke-width': pc.width, class: 'source line' + (dot ? ' dot' : ''),
-  }, parent);
+  return el('path', { d, stroke: paint, class: 'source line' + (dot ? ' dot' : '') }, parent);
 }
 
 function renderDrawing() {
@@ -1363,9 +1359,8 @@ $('drawing').addEventListener('pointerup', (e) => {
       });
     }
     const hit = nearest(at);
-    // The reach shrinks with zoom, but always covers the width of the line.
-    const width = Math.max(0, ...view.pieces.filter((pc) => pc.element === hit?.element).map((pc) => pc.width ?? 0));
-    if (!hit || hit.d > Math.max(3 / zoom.k, width / 2)) return say('Click closer to a line, or drag across one.');
+    // The reach shrinks with zoom.
+    if (!hit || hit.d > 3 / zoom.k) return say('Click closer to a line, or drag across one.');
     return addCuts([{ element: hit.element, t: hit.t }]);
   }
   const fills = crossed(start, at), strokes = strokesCrossed(start, at);

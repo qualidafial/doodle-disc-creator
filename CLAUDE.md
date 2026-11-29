@@ -49,6 +49,7 @@ Dependencies: `github.com/ctessum/go.clipper`, `github.com/rclancey/go-earcut`. 
 - No SVG masks or filters on anything redrawn during a drag: Firefox can freeze on them. Check drag changes in a real Firefox window; Chromium and headless runs do not show it.
 - The raster in `layout/bitmap.go` must stay conservative; `layout.Verify` checks exact distances independently.
 - A number's cutout must be one polygon (`segment.Check`, `apart`). Layout still takes several, to show a failed layout.
+- SVG strokes have no width (0042): a stroke element is a line, and only the pen allowance and print compensation size its slot.
 - Raised features are one uniform stroke, a whole number of nozzle widths, with rounded ends.
 - Cutouts and cutout numbers reach at most `Derived().CutRadius`; past `ArtRadius` (`layout.inBand`) they must clear every rim mark. Apply rim tests only to such shapes, so that inner drawings lay out unchanged. Search, `arrange`, `Compromise`, `Clearance` and `Verify` must agree.
 - Meshes must pass `mesh.CheckClosed`. Do not move vertices between building walls and faces.

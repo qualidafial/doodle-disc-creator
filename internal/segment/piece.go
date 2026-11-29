@@ -46,8 +46,7 @@ func Place(d *svgimport.Drawing, t project.Transform, p project.Params) []Elemen
 		case svgimport.Fill:
 			e.Region = src.Region.Map(t.Apply)
 		case svgimport.Stroke:
-			e.Width = src.Width * t.Scale
-			step := math.Max(0.1, densifyStep*(e.Width+2*p.Derived().StrokeGrow))
+			step := math.Max(0.1, densifyStep*2*p.Derived().StrokeGrow)
 			path := src.Path.Map(t.Apply)
 			n := len(path)
 			if src.Closed {
@@ -130,9 +129,8 @@ type Piece struct {
 	// T0 and T1 bound a stroke piece before overlap; T1 may exceed 1 on a
 	// closed element.
 	T0, T1 float64
-	Path   geom.Path // stroke centreline including overlap
+	Path   geom.Path // stroke line including overlap
 	Closed bool
-	Width  float64
 	Region geom.Region // fill piece including overlap
 	core   geom.Region // fill piece before overlap
 	Anchor project.Anchor
@@ -142,7 +140,7 @@ type Piece struct {
 }
 
 // Source returns the piece's part of the drawing as imported, without the
-// overlap at cuts or the cutout allowance: the centreline of a stroke piece, or
+// overlap at cuts or the cutout allowance: the line of a stroke piece, or
 // the area of a fill piece. els are the elements the piece was made from.
 func (pc *Piece) Source(els []Element) (geom.Path, geom.Region) {
 	if pc.Kind == svgimport.Fill {
@@ -191,13 +189,12 @@ func strokeBounds(e *Element, cuts []float64) [][2]float64 {
 }
 
 func strokePiece(i int, e *Element, t0, t1 float64, cut bool, p project.Params) Piece {
-	pc := Piece{Element: i, Kind: svgimport.Stroke, T0: t0, T1: t1, Width: e.Width}
+	pc := Piece{Element: i, Kind: svgimport.Stroke, T0: t0, T1: t1}
 	mid := (t0 + t1) / 2
 	if mid >= 1 {
 		mid--
 	}
 	pc.Anchor = project.Anchor{Element: i, T: mid}
-	radius := e.Width/2 + p.Derived().StrokeGrow
 	l := e.Length()
 	switch {
 	case !cut:
@@ -230,7 +227,7 @@ func strokePiece(i int, e *Element, t0, t1 float64, cut bool, p project.Params) 
 			pc.Path = e.Sub(a, b)
 		}
 	}
-	pc.Cutout = geom.Stroke(pc.Path, pc.Closed, radius)
+	pc.Cutout = geom.Stroke(pc.Path, pc.Closed, p.Derived().StrokeGrow)
 	return pc
 }
 
