@@ -187,11 +187,16 @@ func (s *State) Suggest() {
 	s.derive()
 }
 
-// Cut adds cuts to the split, dividing the numbers they sever. The layout goes.
+// Cut adds cuts to the split, dividing the numbers they sever. A layout stays:
+// each new number takes the rotation of the one it came off, for the operator
+// to turn apart, and numbers are placed again where they no longer work.
 func (s *State) Cut(strokes []project.StrokeCut, fills []project.FillCut) {
+	placed := s.Placed
 	segment.Cut(s.Elements, s.Project, strokes, fills)
-	s.Project.ClearLayout()
 	s.derive()
+	if placed {
+		s.Adjust()
+	}
 }
 
 func (s *State) items() []layout.Item {

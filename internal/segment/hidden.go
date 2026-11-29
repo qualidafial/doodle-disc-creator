@@ -65,6 +65,26 @@ func HiddenParts(pieces []Piece, t project.Transform) []project.Hidden {
 	return out
 }
 
+// listed is a number in its place among all of them.
+type listed struct {
+	project.Segment
+	suppressed bool
+}
+
+// inOrder lists the shown and suppressed numbers together, each in its place.
+func inOrder(segs []project.Segment, suppressed []project.Suppressed) []listed {
+	var rows []listed
+	for _, s := range segs {
+		rows = append(rows, listed{Segment: s})
+	}
+	back := slices.Clone(suppressed)
+	slices.SortStableFunc(back, func(a, b project.Suppressed) int { return a.At - b.At })
+	for _, s := range back {
+		rows = slices.Insert(rows, max(0, min(s.At, len(rows))), listed{s.Segment, true})
+	}
+	return rows
+}
+
 // SortNumbers divides the list of numbers into those shown and those
 // suppressed, going by their pieces. A number whose pieces are all hidden is
 // suppressed, keeping its place and rotation, and returns once they show again.
@@ -72,32 +92,20 @@ func HiddenParts(pieces []Piece, t project.Transform) []project.Hidden {
 // one each, at the end. Shown pieces in no number are left to Assign.
 func SortNumbers(pieces []Piece, segs []project.Segment, suppressed []project.Suppressed,
 	t project.Transform) ([]project.Segment, []project.Suppressed) {
-	type row struct {
-		project.Segment
-		listed bool // among the shown numbers until now
-		pieces []int
-	}
-	var rows []row
-	for _, s := range segs {
-		rows = append(rows, row{Segment: s, listed: true})
-	}
-	back := slices.Clone(suppressed)
-	slices.SortStableFunc(back, func(a, b project.Suppressed) int { return a.At - b.At })
-	for _, s := range back {
-		rows = slices.Insert(rows, max(0, min(s.At, len(rows))), row{Segment: s.Segment})
-	}
+	rows := inOrder(segs, suppressed)
+	members := make([][]int, len(rows)) // the pieces of each row
 	// Shown numbers claim their pieces first, so that an anchor gone astray in a
 	// suppressed one takes nothing from them.
 	claimed := make([]bool, len(pieces))
-	for _, listed := range []bool{true, false} {
+	for _, hidden := range []bool{false, true} {
 		for i := range rows {
-			if rows[i].listed != listed {
+			if rows[i].suppressed != hidden {
 				continue
 			}
 			for _, a := range rows[i].Anchors {
 				if k := find(pieces, a, t); k >= 0 && !claimed[k] {
 					claimed[k] = true
-					rows[i].pieces = append(rows[i].pieces, k)
+					members[i] = append(members[i], k)
 				}
 			}
 		}
@@ -110,9 +118,9 @@ func SortNumbers(pieces []Piece, segs []project.Segment, suppressed []project.Su
 		s.Labels = nil
 		gone = append(gone, project.Suppressed{Segment: s, At: len(shown) + len(gone)})
 	}
-	for _, r := range rows {
+	for i, r := range rows {
 		var visible, hidden []project.Anchor
-		for _, k := range r.pieces {
+		for _, k := range members[i] {
 			if pieces[k].Hidden {
 				hidden = append(hidden, pieces[k].Anchor)
 			} else {

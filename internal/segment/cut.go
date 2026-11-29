@@ -17,7 +17,8 @@ const minTouch = 0.1
 // where the strokes of one number that were joined no longer are, each part
 // beyond the first gets a number of its own. Parts still joined some other way,
 // as round a loop, stay together, as do pieces that were never joined. The
-// halves of a cut filled shape are left to Assign. proj.Segments must be in
+// halves of a cut filled shape get a number each. A new number is listed after
+// the one it came off, with its rotation. proj.Segments must be in
 // canonical form, and els the elements placed for it.
 func Cut(els []Element, proj *project.Project, strokes []project.StrokeCut, fills []project.FillCut) {
 	before := Pieces(els, proj)
@@ -27,11 +28,18 @@ func Cut(els []Element, proj *project.Project, strokes []project.StrokeCut, fill
 	after := Pieces(els, proj)
 	now := joins(els, after, proj.StrokeCuts)
 
-	// from is the piece that each stroke piece was part of.
-	from := map[int]int{}
+	// from is the piece that each new piece was part of.
+	from := make([]int, len(after))
 	for k, pc := range after {
-		if pc.Kind == svgimport.Stroke {
-			from[k] = find(before, pc.Anchor, proj.Transform)
+		from[k] = find(before, pc.Anchor, proj.Transform)
+	}
+	// claimed marks the filled pieces that some number's anchor still names.
+	claimed := map[int]bool{}
+	for _, s := range inOrder(proj.Segments, proj.Suppressed) {
+		for _, a := range s.Anchors {
+			if a.P != nil {
+				claimed[find(after, a, proj.Transform)] = true
+			}
 		}
 	}
 	// divide gives a number's anchors after the cuts, and those of the numbers
@@ -41,18 +49,19 @@ func Cut(els []Element, proj *project.Project, strokes []project.StrokeCut, fill
 		for _, a := range anchors {
 			if a.P != nil {
 				kept = append(kept, a)
-			} else if k := find(before, a, proj.Transform); k >= 0 {
+			}
+			if k := find(before, a, proj.Transform); k >= 0 {
 				own[k] = true
 			}
 		}
 		var members []int
 		for k := range after {
-			if o, ok := from[k]; ok && own[o] {
+			if after[k].Kind == svgimport.Stroke && own[from[k]] {
 				members = append(members, k)
 			}
 		}
 		old := components(was, func(k int) bool { return own[k] })
-		part := components(now, func(k int) bool { o, ok := from[k]; return ok && own[o] })
+		part := components(now, func(k int) bool { return after[k].Kind == svgimport.Stroke && own[from[k]] })
 		var order []int                    // parts, by their first piece
 		held := map[int][]project.Anchor{} // by part
 		home := map[int]int{}              // the old component of each part
@@ -73,28 +82,40 @@ func Cut(els []Element, proj *project.Project, strokes []project.StrokeCut, fill
 			stayed[home[c]] = true
 			kept = append(kept, held[c]...)
 		}
+		// Of a cut filled shape, the half the anchor is in stays.
+		for k, pc := range after {
+			if pc.Kind == svgimport.Fill && own[from[k]] && !claimed[k] {
+				claimed[k] = true
+				off = append(off, []project.Anchor{pc.Anchor})
+			}
+		}
 		return kept, off
 	}
 
-	var shown, gone [][]project.Anchor
-	for i := range proj.Segments {
-		kept, off := divide(proj.Segments[i].Anchors)
-		proj.Segments[i].Anchors = kept
-		shown = append(shown, off...)
+	var shown []project.Segment
+	var gone []project.Suppressed
+	for _, r := range inOrder(proj.Segments, proj.Suppressed) {
+		kept, off := divide(r.Anchors)
+		r.Anchors = kept
+		parts := []project.Segment{r.Segment}
+		for _, a := range off {
+			// The new number starts where the one it came off is.
+			s := project.Segment{Anchors: a, Labels: slices.Clone(r.Labels)}
+			if r.Angle != nil {
+				angle := *r.Angle
+				s.Angle = &angle
+			}
+			parts = append(parts, s)
+		}
+		for _, s := range parts {
+			if r.suppressed {
+				gone = append(gone, project.Suppressed{Segment: s, At: len(shown) + len(gone)})
+			} else {
+				shown = append(shown, s)
+			}
+		}
 	}
-	for i := range proj.Suppressed {
-		kept, off := divide(proj.Suppressed[i].Anchors)
-		proj.Suppressed[i].Anchors = kept
-		gone = append(gone, off...)
-	}
-	for _, a := range shown {
-		proj.Segments = append(proj.Segments, project.Segment{Anchors: a})
-	}
-	for _, a := range gone {
-		proj.Suppressed = append(proj.Suppressed, project.Suppressed{
-			Segment: project.Segment{Anchors: a}, At: len(proj.Segments) + len(proj.Suppressed),
-		})
-	}
+	proj.Segments, proj.Suppressed = shown, gone
 }
 
 // joins lists the pairs of stroke pieces that meet end to end, or where the end

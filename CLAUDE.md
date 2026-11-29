@@ -37,8 +37,8 @@ Dependencies: `github.com/ctessum/go.clipper`, `github.com/rclancey/go-earcut`. 
 - Dimensions, printer settings and user-facing tuning go in `project.Params`. Its struct tags drive defaults, validation ranges and the settings UI, so a new field needs no UI code. Search heuristics may stay as package constants.
 - Use `Project.Effective()` for anything drawn from a stored layout: digits may have been auto-shrunk.
 - Layout is deterministic for a given project and seed. Parallel restarts run in fixed batches, including those of `layout.Compromise`.
-- A settings change keeps the layout (`applyParams` in `app.js`, `State.Adjust`), as do a wheel resize (`settleResize`, which scales the number positions too) and suppressing and restoring (`setHidden`; `State.seat` turns only the numbers joining). Other edits to the drawing or split clear it.
-- New cuts are made by `/api/cut` (`segment.Cut`), which divides numbers by what stays joined; adding them to the project and calling `/api/view` does not. Nothing else regroups pieces by joins.
+- A settings change keeps the layout (`applyParams` in `app.js`, `State.Adjust`), as do a wheel resize (`settleResize`, which scales the number positions too), suppressing and restoring (`setHidden`; `State.seat` turns only the numbers joining), and a new cut (`State.Cut`; numbers split off copy their parent's rotation and label positions, so `seat` leaves them there). Other edits to the drawing or split clear it.
+- New cuts are made by `/api/cut` (`segment.Cut`), which divides numbers by what stays joined and lists each new one after its parent; adding them to the project and calling `/api/view` does not. Nothing else regroups pieces by joins.
 - A stored layout may be invalid (`State.Placed` without `State.Laid`), with overlapping cutouts: show it, never export it.
 - A fault of the split that `Verify` would report again appears once, as the split issue with a disc area (`showFaultsOnDisc`). A new split error needs a `Region` and, if `Verify` sees it too, a case there.
 - Failure messages pass segment numbers as `segNo`, so they can follow the renumbering of a failed layout.

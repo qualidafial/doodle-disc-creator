@@ -67,3 +67,39 @@ func TestCutDividesNumbers(t *testing.T) {
 		})
 	}
 }
+
+// A new number takes its place, and rotation, after the one it came off, among
+// shown and suppressed numbers alike.
+func TestCutListsNewNumbersAfterTheirOwn(t *testing.T) {
+	d, err := svgimport.Parse([]byte(`<svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="black">` +
+		`<path d="M0 0H10"/><path d="M0 10H10"/><path d="M0 20H10"/></svg>`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	angle := func(a float64) *float64 { return &a }
+	number := func(element int, a float64) project.Segment {
+		return project.Segment{Anchors: []project.Anchor{{Element: element, T: 0.25}}, Angle: angle(a)}
+	}
+	proj := &project.Project{
+		Params: project.Defaults(), Transform: project.Transform{Scale: 1},
+		Segments:   []project.Segment{number(0, 10), number(2, 30)},
+		Suppressed: []project.Suppressed{{Segment: number(1, 20), At: 1}},
+	}
+	els := Place(d, proj.Transform, proj.Params)
+	Cut(els, proj, []project.StrokeCut{{Element: 0, T: 0.5}, {Element: 1, T: 0.5}}, nil)
+
+	describe := func(s project.Segment) string { return fmt.Sprint(s.Anchors[0].Element, *s.Angle) }
+	var shown, gone []string
+	for _, s := range proj.Segments {
+		shown = append(shown, describe(s))
+	}
+	for _, s := range proj.Suppressed {
+		gone = append(gone, fmt.Sprint(describe(s.Segment), " at ", s.At))
+	}
+	if want := []string{"0 10", "0 10", "2 30"}; !slices.Equal(shown, want) {
+		t.Errorf("shown = %q, want %q", shown, want)
+	}
+	if want := []string{"1 20 at 2", "1 20 at 3"}; !slices.Equal(gone, want) {
+		t.Errorf("suppressed = %q, want %q", gone, want)
+	}
+}

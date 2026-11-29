@@ -1327,10 +1327,10 @@ $('drawing').addEventListener('pointerup', (e) => {
   return addCuts(strokes, fills.map((element) => ({ element, a: toSource(t, start), b: toSource(t, at) })));
 });
 
-// addCuts has the server make new cuts, which divides the numbers they sever.
+// addCuts has the server make new cuts, which divides the numbers they sever
+// and keeps a layout.
 function addCuts(strokeCuts, fillCuts = []) {
   const project = clone(view.project);
-  clearLayout(project);
   return run('/api/cut', { project, strokeCuts, fillCuts });
 }
 
