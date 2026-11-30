@@ -446,16 +446,13 @@ function renderSegments() {
       e.preventDefault();
       settleAngle();
     };
-    const move = (delta) => reorder(i, i + delta);
-    // Layout overwrites the order when it numbers around the disc.
-    const fixed = view.project.params.numbersInOrder;
-    const why = 'Lay out numbers segments around the disc. To order them yourself, turn that off under Settings → Disc.';
-    const up = html('button', { textContent: '↑', disabled: fixed || i === 0, title: fixed ? why : 'Earlier number', onclick: () => move(-1) });
-    const down = html('button', { textContent: '↓', disabled: fixed || i === segments.length - 1, title: fixed ? why : 'Later number', onclick: () => move(1) });
     const swatch = html('span', { className: 'swatch' });
     swatch.style.background = color(i);
-    const li = html('li', { draggable: !fixed, className: picked(i) ? 'selected' : '' },
-      swatch, html('span', { className: 'num', textContent: i + 1 }), angle, up, down);
+    const handle = dragHandle(view.project.params.numbersInOrder
+      ? 'Drag to give this shape another number; the angles stay with the numbers'
+      : 'Drag to reorder');
+    const li = html('li', { className: picked(i) ? 'selected' : '' },
+      handle, swatch, html('span', { className: 'num', textContent: i + 1 }), angle);
     if (faulty.has(i)) {
       li.classList.add('conflict');
       li.title = 'In conflict: see Issues';
@@ -463,14 +460,21 @@ function renderSegments() {
     li.onclick = (e) => {
       if (!e.target.closest(controls)) selectSegment(i, e.shiftKey);
     };
-    // Text dragged out of an angle input is not a row: only a row's own drag
+    // The whole row follows the pointer. The row is named by its anchors, as
+    // an angle applied during the drag may renumber it.
+    handle.ondragstart = (e) => {
+      const at = li.getBoundingClientRect();
+      e.dataTransfer.setData(rowType, JSON.stringify(s.anchors));
+      e.dataTransfer.setDragImage(li, e.clientX - at.x, e.clientY - at.y);
+    };
+    // Text dragged out of an angle input is not a row: only a handle's drag
     // carries rowType, and only that is taken.
-    li.ondragstart = (e) => { if (e.target === li) e.dataTransfer.setData(rowType, i); };
     li.ondragover = (e) => { if (e.dataTransfer.types.includes(rowType)) e.preventDefault(); };
     li.ondrop = (e) => {
       if (!e.dataTransfer.types.includes(rowType)) return;
       e.preventDefault();
-      reorder(+e.dataTransfer.getData(rowType), i);
+      const anchors = JSON.parse(e.dataTransfer.getData(rowType));
+      reorder(sameSegment(view.project.segments, { anchors }), i);
     };
     swatch.after(eye(`Number ${i + 1} is shown: suppress it`, true,
       () => suppressPieces(view.pieces.filter((pc) => pc.segment === i))));
@@ -513,9 +517,9 @@ function suppressedRow(s) {
   const mine = view.pieces.map((_, k) => k)
     .filter((k) => view.pieces[k].segment < 0 && anchors.has(key(view.pieces[k].anchor)));
   const li = html('li', {
-    draggable: false,
     className: mine.some((k) => selected.has(k)) ? 'suppressed selected' : 'suppressed',
-  }, html('span', { className: 'swatch' }),
+    // The empty span lines the row up with those that have a drag handle.
+  }, html('span', { className: 'handle' }), html('span', { className: 'swatch' }),
   eye('Suppressed: show this number again', false, () => restorePieces(mine.map((k) => view.pieces[k]))),
   html('span', { className: 'num', textContent: '–' }),
   html('span', { textContent: 'Suppressed' }));
@@ -545,23 +549,28 @@ function eye(title, open, toggle) {
 
 const rowType = 'application/x-doodledisc-row';
 
-// A row cannot be dragged by its controls, so that dragging across an angle
-// selects its text. The row is draggable again once the pointer is let go,
-// wherever that is, or at the next press should the release go unreported.
-$('segments').addEventListener('pointerdown', (e) => {
-  const row = e.target.closest('input,button')?.closest('li');
-  if (!row?.draggable) return;
-  row.draggable = false;
-  const done = new AbortController();
-  const restore = () => { row.draggable = true; done.abort(); };
-  for (const type of ['pointerup', 'pointercancel', 'pointerdown']) {
-    window.addEventListener(type, restore, { capture: true, signal: done.signal });
+// dragHandle is what a row is dragged by to move it in the list.
+function dragHandle(title) {
+  const handle = html('span', { className: 'handle', draggable: true, title });
+  const svg = el('svg', { viewBox: '0 0 10 16' }, handle);
+  for (const cx of [2.5, 7.5]) {
+    for (const cy of [3, 8, 13]) el('circle', { cx, cy, r: 1.4 }, svg);
   }
-});
+  return handle;
+}
 
+// reorder moves a segment to another place in the list. With numbers in order
+// around the disc, a layout's angles stay with their places, so the shapes trade
+// numbers, and any conflicts that makes are shown.
 function reorder(from, to) {
-  if (from === to || to < 0 || to >= view.project.segments.length) return;
-  edit((p) => p.segments.splice(to, 0, ...p.segments.splice(from, 1)));
+  if (from < 0 || from === to) return;
+  const move = (segments) => segments.splice(to, 0, ...segments.splice(from, 1));
+  if (!view.placed || !view.project.params.numbersInOrder) return edit((p) => move(p.segments));
+  const project = clone(view.project);
+  const angles = project.segments.map((s) => s.angle);
+  move(project.segments);
+  project.segments.forEach((s, i) => { s.angle = angles[i]; });
+  return run('/api/adjust', project);
 }
 
 function renderIssues() {

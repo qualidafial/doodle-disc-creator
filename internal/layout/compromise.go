@@ -139,7 +139,7 @@ func Compromise(items []Item, p project.Params, seed uint64, logf Logf) (*Result
 				prefer[i] = nil
 			}
 		}
-		res := arrange(sorted, angles, prefer, longest, p)
+		res := arrange(sorted, angles, prefer, nil, longest, p)
 		numbered, placements := res.InOrder(sorted)
 		if d := Assess(Verify(numbered, placements, p)); best == nil || d.Compare(least) < 0 {
 			best, least = res, d

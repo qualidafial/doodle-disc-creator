@@ -307,12 +307,10 @@ async function main({ cdp, evaluate, until, idle, text, count, click, expect, sh
   expect(await evaluate(`[...document.querySelectorAll('#segments li input[type=number]')].some((i) => i.value === '7')`), 'typing did not replace the angle');
   await click('undo');
 
-  // In the user's own order, rows drag to reorder them, but not by their
-  // controls.
+  // In the user's own order, rows drag to reorder them, by their handles alone.
   {
   await evaluate("document.getElementById('p-numbersInOrder').click()");
-  await until('the draggable rows', `${idle} && document.querySelector('#segments li').draggable`);
-  const rows = await count('#segments li');
+  await until('the setting', idle);
   // The selection, which follows its pieces, tells the second row apart.
   const mark = () => evaluate("document.querySelectorAll('#segments li')[1].click()");
   await mark();
@@ -340,52 +338,44 @@ async function main({ cdp, evaluate, until, idle, text, count, click, expect, sh
     await settled();
     return started;
   };
-  const restored = async (what) => expect(await count('#segments li[draggable=true]') === rows, `${what}: a row is no longer draggable`);
   const elsewhere = await middleOf('#segments li:nth-child(4) .num');
   const outside = await middleOf('#drawing');
-  for (const control of ['input[type=number]', 'button:nth-of-type(1)', 'button:nth-of-type(2)']) {
+  for (const part of ['input[type=number]', '.eye', '.num', '.swatch']) {
     for (const to of [elsewhere, outside]) {
       // Drop any selection, which would be dragged as text.
       await evaluate(`${angle}.blur(); ${angle}.value = '0'; ${angle}.value = '22'`);
-      const started = await haul(await middleOf(`#segments li:nth-child(2) ${control}`), to);
-      expect(!started && await placeOfMarked() === 2, `dragging from ${control} dragged the row`);
-      await restored(`after dragging from ${control}`);
+      const started = await haul(await middleOf(`#segments li:nth-child(2) ${part}`), to);
+      expect(!started && await placeOfMarked() === 2, `dragging from ${part} dragged the row`);
     }
   }
-  // A press that outlives its row leaves the new rows draggable.
-  const held = await middleOf('#segments li:nth-child(2) input');
-  await mouse('mousePressed', held.x, held.y);
-  await evaluate("document.querySelectorAll('#segments li')[3].click()");
-  await mouse('mouseReleased', held.x, held.y);
-  await restored('after the list was redrawn');
-  await evaluate(`${angle}.blur(); ${angle}.value = '123'`);
+  // Selected text can be dragged out, but is not taken for a row: read as one,
+  // this would move the marked one.
   const text2 = await middleOf('#segments li:nth-child(2) input');
   const across = [{ x: text2.left + 4, y: text2.y }, { x: text2.left + 44, y: text2.y }];
-  expect(!await haul(...across) && await textSelected() === '123', `dragging across a draggable row's angle selected ${JSON.stringify(await textSelected())}`);
-  await cdp.send('Input.dispatchKeyEvent', { type: 'char', text: '7' });
-  await evaluate(`${angle}.blur()`);
-  await settled();
-  expect(await evaluate(`${angle}.value`) === '7', 'typing did not replace the angle of a draggable row');
-  await click('undo');
-  // Selected text can be dragged out, but is not taken for a row: read as one,
-  // this would move the fourth.
-  await evaluate(`${angle}.value = '3.000000'`);
+  await evaluate(`${angle}.blur(); ${angle}.value = '3.000000'`);
   await haul(...across);
   expect(await haul({ x: text2.left + 14, y: text2.y }, elsewhere), 'the selected text was not dragged');
-  expect(await evaluate(`${angle}.value`) === '3.000000', 'dropping text on a row reordered the list');
-  await restored('after dragging text');
+  expect(await evaluate(`${angle}.value`) === '3.000000' && await placeOfMarked() === 2, 'dropping text on a row reordered the list');
   await evaluate(`${angle}.blur()`);
   await mark();
-  // Anywhere else, a row drags.
-  for (const part of ['.num', '.swatch']) {
-    const started = await haul(await middleOf(`#segments li:nth-child(2) ${part}`), elsewhere);
-    expect(started && await placeOfMarked() === 4, `dragging ${part} left the row at ${await placeOfMarked()}`);
-    await restored(`after dragging ${part}`);
-    await click('undo');
-  }
-  await cdp.send('Input.setInterceptDrags', { enabled: false });
+  const started = await haul(await middleOf('#segments li:nth-child(2) .handle'), elsewhere);
+  expect(started && await placeOfMarked() === 4, `dragging the handle left the row at ${await placeOfMarked()}`);
   await click('undo');
-  expect(await count('#segments li[draggable=true]') === 0, 'undo did not restore numbering around the disc');
+  await click('undo');
+  expect(await evaluate("document.getElementById('p-numbersInOrder').checked"), 'undo did not restore numbering around the disc');
+
+  // With numbers in order around the disc, a layout keeps its angles in place
+  // while the shape takes another number.
+  await click('layout');
+  const angles = () => evaluate("[...document.querySelectorAll('#segments input[type=number]')].map((i) => i.value).join()");
+  const before = await angles();
+  await mark();
+  expect(await haul(await middleOf('#segments li:nth-child(2) .handle'), await middleOf('#segments li:nth-child(4) .num'))
+    && await placeOfMarked() === 4, `the shape took number ${await placeOfMarked()}, not 4`);
+  expect(await angles() === before, `trading numbers changed the angles: ${before} then ${await angles()}`);
+  await click('undo');
+  await click('undo');
+  await cdp.send('Input.setInterceptDrags', { enabled: false });
   }
 
   // Select two pieces and merge them.
@@ -473,9 +463,8 @@ async function main({ cdp, evaluate, until, idle, text, count, click, expect, sh
   expect(await count('.param.invalid') === 0, 'invalid mark was not cleared');
 
   await click('layout');
-  // Layout numbers the segments around the disc, so the list cannot be reordered.
+  // Layout numbers the segments around the disc.
   const numbered = await text('status');
-  expect(await count('#segments li[draggable=true]') === 0 && await count('#segments button:not(.eye):enabled') === 0, 'the list can still be reordered');
   const angles = await evaluate("[...document.querySelectorAll('#segments input[type=number]')].map((i) => +i.value)");
   expect(angles.every((a, i) => i === 0 || a >= angles[i - 1]), `not numbered around the rim: ${angles}; status: ${numbered}`);
   await shoot('6-numbered');

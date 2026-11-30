@@ -30,7 +30,8 @@ const (
 // Arrange places the numbers for items turned to the given disc angles, whether
 // or not the cutouts then fit. prefer, if not nil, holds positions to keep
 // where they are still free of faults; an entry may be nil. With numbers in
-// order around the disc the result says which item gets which.
+// order around the disc the result says which item gets which; items at equal
+// angles are numbered in the order given.
 //
 // Verify tells whether the result is a valid layout.
 func Arrange(items []Item, angles []float64, prefer [][]geom.Pt, p project.Params) *Result {
@@ -46,7 +47,7 @@ func Arrange(items []Item, angles []float64, prefer [][]geom.Pt, p project.Param
 			keep[k] = prefer[i]
 		}
 	}
-	res := arrange(sorted, a, keep, 0, p)
+	res := arrange(sorted, a, keep, at, 0, p)
 	res.restore(at)
 	return res
 }
@@ -62,9 +63,10 @@ type spot struct {
 	preferred bool
 }
 
-// arrange is Arrange for items in search order. If longest is not zero, the
-// preferred positions were reserved for that number and move within the room.
-func arrange(items []Item, angles []float64, prefer [][]geom.Pt, longest int, p project.Params) *Result {
+// arrange is Arrange for items in search order. rank, if not nil, orders the
+// numbers of items at equal angles. If longest is not zero, the preferred
+// positions were reserved for that number and move within the room.
+func arrange(items []Item, angles []float64, prefer [][]geom.Pt, rank []int, longest int, p project.Params) *Result {
 	n := len(items)
 	res := &Result{Placements: make([]Placement, n)}
 	numbers := make([]int, n)
@@ -77,7 +79,12 @@ func arrange(items []Item, angles []float64, prefer [][]geom.Pt, longest int, p 
 		for i := range res.Order {
 			res.Order[i] = i
 		}
-		slices.SortStableFunc(res.Order, func(a, b int) int { return cmp.Compare(angles[a], angles[b]) })
+		slices.SortStableFunc(res.Order, func(a, b int) int {
+			if c := cmp.Compare(angles[a], angles[b]); c != 0 || rank == nil {
+				return c
+			}
+			return cmp.Compare(rank[a], rank[b])
+		})
 		for k, i := range res.Order {
 			numbers[i] = k + 1
 		}

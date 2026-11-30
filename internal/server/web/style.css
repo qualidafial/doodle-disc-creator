@@ -91,13 +91,15 @@ svg * { vector-effect: non-scaling-stroke; }
 #demand rect.marks { fill: var(--muted); }
 /* Shift-click picks numbers, so it must not also select the list's text. */
 #segments { list-style: none; margin: 0; padding: 0; user-select: none; }
-#segments li { display: flex; align-items: center; gap: 3px; padding: 3px; border: 1px solid transparent; border-radius: 4px; cursor: grab; }
-#segments li[draggable=false] { cursor: pointer; }
+#segments li { display: flex; align-items: center; gap: 3px; padding: 3px; border: 1px solid transparent; border-radius: 4px; cursor: pointer; }
+#segments .handle { display: flex; justify-content: center; flex: none; width: 14px; color: var(--muted); }
+#segments .handle[draggable=true] { cursor: grab; }
+.handle svg { width: 10px; height: 16px; fill: currentColor; }
 #segments li.selected { border-color: var(--accent); }
 #segments .swatch { width: 14px; height: 14px; border-radius: 3px; flex: none; }
 #segments .num { width: 2.2em; flex: none; font-weight: 600; }
 #segments input[type=number] { width: 5em; }
-#segments li.suppressed { cursor: pointer; color: var(--muted); }
+#segments li.suppressed { color: var(--muted); }
 #segments li.suppressed .swatch { background: #888; opacity: .5; }
 #segments button { padding: 2px 4px; }
 #segments .eye { display: flex; flex: none; padding: 1px; border-color: transparent; background: none; }
